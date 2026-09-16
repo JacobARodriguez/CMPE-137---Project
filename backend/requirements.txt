@@ -10,6 +10,8 @@
 # --- Web framework -----------------------------------------------------------
 fastapi>=0.115
 uvicorn>=0.34
+websockets>=14              # uvicorn's WebSocket protocol; without it the
+                            # /ws alert channel fails the upgrade handshake
 pydantic>=2.10
 pydantic-settings>=2.7
 email-validator>=2.2          # required by pydantic EmailStr in app/schemas.py

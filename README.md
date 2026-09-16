@@ -6,7 +6,119 @@ This project is a mobile software engineering application for short-term equity 
 
 The central idea is that a catalyst by itself is not necessarily actionable, and a technical signal by itself may also be noisy. The system combines both layers so that a confirmed alert explains what happened, how the event was interpreted, and which technical conditions confirmed the market reaction.
 
-The mobile application is being developed with Dart and Flutter. The initial architecture is intended to use a Flutter client, a Python/Flask backend, and PostgreSQL for persistent data. The system is organized as a modular monolith so the semester implementation remains manageable while still leaving clear extension points for later features.
+The mobile application is being developed with Dart and Flutter. The initial architecture is intended to use a Flutter client, a Python/FastAPI backend, and PostgreSQL for persistent data. Local development runs on SQLite so the project can be started without a database server. The system is organized as a modular monolith so the semester implementation remains manageable while still leaving clear extension points for later features.
+
+## Running the Application Locally
+
+These steps take a fresh clone to a running app. Everything runs offline on
+mock data — no API keys, no database server, and no Redis are required.
+
+### Prerequisites
+
+| Tool | Version | Notes |
+|---|---|---|
+| Python | 3.11–3.14 | Backend. All dependencies ship prebuilt wheels, so no compiler is needed. |
+| Flutter SDK | Dart SDK ^3.9.0 | Run `flutter doctor` and resolve anything it flags for your target platform. |
+| Desktop toolchain | — | For Windows desktop, Visual Studio with the "Desktop development with C++" workload. Android Studio / Xcode for the mobile targets. |
+
+### 1. Start the backend
+
+```bash
+cd backend
+python -m venv .venv
+```
+
+Activate the environment — `.venv\Scripts\activate` on Windows, or
+`source .venv/bin/activate` on macOS and Linux — then:
+
+```bash
+pip install -r requirements.txt
+uvicorn app.main:app --reload
+```
+
+The API is now on <http://127.0.0.1:8000>, with interactive docs at
+<http://127.0.0.1:8000/docs>.
+
+With no `.env` present the service runs on SQLite, an in-memory catalyst-window
+store, and mock data providers. `GET /health` reports which implementation is
+live for each provider, so mock-vs-real is never a guess. The pipeline begins
+cycling immediately and logs one line per cycle:
+
+```text
+cycle: tickers=6 fetches=6 catalysts=8 evals=8 alerts=8 pushed=0
+```
+
+Leave this terminal running.
+
+### 2. Run the Flutter client
+
+In a second terminal:
+
+```bash
+cd frontend
+flutter pub get
+flutter devices          # confirm your target is listed
+flutter run -d windows   # or: chrome, macos, linux, or an emulator id
+```
+
+The `-d` flag takes a **device id** — the middle column of `flutter devices` —
+not a path. On Windows, note that tab-completing `windows` expands to the
+`windows/` directory and fails with "No supported devices found"; type it
+without completion or quote it.
+
+### 3. Point the client at the backend
+
+The API base URL defaults to `http://127.0.0.1:8000`, which is correct for
+desktop and web targets running on the same machine. Other targets cannot reach
+`127.0.0.1`, so override it at launch:
+
+```bash
+# Android emulator — the host machine is 10.0.2.2 from inside the emulator
+flutter run --dart-define=CONFLUENCE_API=http://10.0.2.2:8000
+
+# Physical device on the same Wi-Fi — use the host machine's LAN IP
+flutter run --dart-define=CONFLUENCE_API=http://192.168.1.20:8000
+```
+
+### 4. Sign in and walk the feature set
+
+Register an account from the login screen — accounts are local to your SQLite
+file, so any email and password will do. Then:
+
+1. **Watchlist** — add a few tickers. The pipeline only evaluates tickers
+   someone is watching, so an empty watchlist produces no alerts.
+2. **Rules** — create a rule set and activate it. This is the technical
+   confirmation layer that decides which catalysts are promoted to alerts.
+3. **Dashboard** — confirmed alerts land here. New alerts arrive over a
+   WebSocket without a refresh.
+4. **Backtest** — replay the active rule set over historical bars. The
+   backtester shares one rule evaluator with the live engine and sees only bars
+   up to the evaluated index, so results are not inflated by look-ahead.
+
+Alerts appear on the next pipeline cycle after a ticker is added, so expect up
+to a one-minute delay before the dashboard fills in. `POLL_INTERVAL_SECONDS` in
+`.env` shortens the cycle if you would rather not wait.
+
+### Verifying without the UI
+
+```bash
+cd backend
+python -m app.demo    # run the pipeline offline and print the result
+python -m pytest      # 27 offline tests
+```
+
+```bash
+cd frontend
+flutter test
+```
+
+### What you are actually seeing
+
+Every data provider is a mock. `app/services/real.py` raises `ServiceNotWired`,
+so no live market data, options flow, filings, or AI materiality scoring is
+involved regardless of which keys are set. Broker execution records intent and
+contacts nothing. The alerts in the dashboard are generated from synthetic
+market data — the end-to-end workflow is real, the numbers are not.
 
 ## Development Methodology
 
@@ -260,7 +372,7 @@ Flutter Mobile Application
             │ REST API
             ▼
 ┌───────────────────────────────┐
-│          Flask Backend        │
+│         FastAPI Backend       │
 │                               │
 │ authentication                │
 │ watchlists                    │
@@ -455,11 +567,13 @@ Reusable Flutter widgets may include ticker cards, alert cards, catalyst indicat
 ### Backend
 
 - Python
-- Flask
+- FastAPI
+- Uvicorn
 
 ### Database
 
-- PostgreSQL
+- PostgreSQL (target deployment)
+- SQLite (local development default)
 
 ### AI / Machine Learning
 
@@ -617,6 +731,6 @@ A smaller complete workflow is preferred over a larger collection of disconnecte
 
 ## Current Status
 
-The repository is currently in the project setup and early implementation phase. A Flutter/Dart scaffold is present under `mobile/`, and the project architecture, Agile workflow, feature roadmap, and development conventions are documented.
+The repository is currently in the project setup and early implementation phase. The Flutter client lives under `frontend/` and the FastAPI service under `backend/`. Both run end to end on mock data — see [Running the Application Locally](#running-the-application-locally). The project architecture, Agile workflow, feature roadmap, and development conventions are documented.
 
 Initial implementation work should focus on establishing the backend foundations, provider abstraction, database structure, and one complete vertical path from watchlist data through catalyst detection, materiality analysis, technical confirmation, and alert generation before expanding the number of detectors or attempting paper trading and experimental models.

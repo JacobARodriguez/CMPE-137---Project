@@ -33,6 +33,7 @@ class ApiClient {
   final http.Client _http;
 
   String? _token;
+  void Function()? onUnauthorized;
 
   bool get isAuthenticated => _token != null;
 
@@ -59,13 +60,26 @@ class ApiClient {
       if (response.body.isEmpty) return null;
       return jsonDecode(response.body);
     }
-    if (response.statusCode == 401) _token = null;
+    if (response.statusCode == 401) {
+      final hadSession = _token != null;
+      _token = null;
+      if (hadSession) onUnauthorized?.call();
+    }
 
     String message = response.reasonPhrase ?? 'Request failed';
     try {
       final body = jsonDecode(response.body);
       if (body is Map && body['detail'] != null) {
-        message = body['detail'].toString();
+        final detail = body['detail'];
+        message = detail is List
+            ? detail
+                  .map(
+                    (e) => e is Map
+                        ? '${(e['loc'] as List? ?? []).join('.')}: ${e['msg']}'
+                        : '$e',
+                  )
+                  .join('\n')
+            : detail.toString();
       }
     } on FormatException {
       // Non-JSON error body; the reason phrase is the best we have.
@@ -172,6 +186,27 @@ class ApiClient {
   Future<RuleSet> activateRuleSet(int id) async {
     final body = _decode(
       await _http.post(_uri('/rule-sets/$id/activate'), headers: _headers),
+    );
+    return RuleSet.fromJson(body as Map<String, dynamic>);
+  }
+
+  Future<RuleSet> createRuleSet({
+    required String name,
+    required String combinator,
+    required List<RuleSpec> rules,
+    required bool isActive,
+  }) async {
+    final body = _decode(
+      await _http.post(
+        _uri('/rule-sets'),
+        headers: _headers,
+        body: jsonEncode({
+          'name': name.trim(),
+          'combinator': combinator,
+          'rules': rules.map((rule) => rule.toJson()).toList(),
+          'is_active': isActive,
+        }),
+      ),
     );
     return RuleSet.fromJson(body as Map<String, dynamic>);
   }

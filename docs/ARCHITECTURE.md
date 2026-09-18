@@ -100,6 +100,53 @@ user-preconfigured rules routed through a licensed broker.
 ## Offline-first
 
 The entire pipeline runs with **no keys, no PostgreSQL, and no Redis**: mock
-providers, SQLite, and an in-memory window store. That is what the 27 backend
+providers, SQLite, and an in-memory window store. That is what the backend
 tests and `python -m app.demo` exercise, and it means a teammate can clone the
 repo and see the system work before obtaining a single API key.
+
+## Rule creation and API testing
+
+The Flutter Rules screen hosts a creation form and delegates saves to
+`AppState.createRuleSet`, which calls `ApiClient.createRuleSet` and refreshes the
+list. It uses the existing ChangeNotifier state, theme, and rule wire names.
+The backend validates parameters against shared defaults in `rule_parameters.py`;
+the evaluator also fails closed for malformed legacy parameters. Activation
+keeps one active profile during sequential requests. Active-profile deletion is
+rejected until a replacement is activated.
+
+API tests use the real app/router/auth/serialization via HTTPX ASGI transport,
+temporary SQLite databases, and overridden session/settings dependencies. They
+skip lifespan so tests cannot start the normal polling loop. Run
+`python -m pytest` in `backend/` and `flutter test` / `flutter analyze` in
+`frontend/`.
+
+## Audit boundaries
+
+- Catalyst IDs hash source event fields and original event timestamps, rather
+  than detection/expiry time. Mock event timestamps are stable within a UTC day.
+  Real adapters should supply canonical provider IDs; identical reports from
+  different sources are still distinct, and corrected source fields can produce
+  a new identity.
+- Window stores retain seen-event markers for 48 hours (longer than the default
+  24-hour poll lookback) and never extend a window on redetection. Confirmed
+  events cannot immediately reopen. In-memory markers are lost on restart;
+  persisted alert checks still suppress repeat delivery per user/event. Existing
+  alerts with old timestamp-based keys are not migrated or deleted.
+- Run one polling worker. Persistence deduplication uses a read-before-write
+  check; multi-worker races need transactional claims/unique constraints and a
+  schema migration. Profile activation also needs database-level serialization
+  before supporting concurrent writes. Redis alone does not provide these
+  database guarantees; live Redis/PostgreSQL are not tested here.
+- The existing runner closes a catalyst after any profile confirms, so a profile
+  that would confirm only on a later cycle can miss that event. Per-user window
+  completion is future work; this change preserves the current policy.
+- Outcome rows are initialized when alerts are persisted; later horizon-price
+  collection is not implemented. Mock results are not market performance.
+- Flutter clears authenticated state on REST 401 and ignores stale refresh
+  results after logout. Socket generations invalidate stale callbacks, cleanup
+  is serialized, and only one retry timer is scheduled. There is no proactive
+  token refresh/expiry timer or automatic alert replay after socket reconnect;
+  refresh the dashboard to retrieve missed persisted alerts.
+
+These changes are on `feature/rule-editor-and-api-tests`, based on
+`feature/confluence-scaffold`. They do not imply an integration into `main`.

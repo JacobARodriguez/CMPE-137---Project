@@ -1,29 +1,43 @@
 /// Saved technical rule profiles.
 ///
-/// Editing individual rule parameters is a follow-up; this screen lists saved
-/// profiles, shows what each contains, and switches which one the pipeline uses.
+/// Create profiles, inspect their rules, and switch the active profile.
 library;
 
 import 'package:flutter/material.dart';
 
 import '../models/alert.dart';
 import '../state/app_state.dart';
+import 'rule_set_editor.dart';
 
-class RulesScreen extends StatelessWidget {
+class RulesScreen extends StatefulWidget {
   const RulesScreen({super.key, required this.state});
 
   final AppState state;
+
+  @override
+  State<RulesScreen> createState() => _RulesScreenState();
+}
+
+class _RulesScreenState extends State<RulesScreen> {
+  bool _creating = false;
+  AppState get state => widget.state;
 
   String _describe(RuleSpec rule) {
     final params = rule.params.entries
         .map((e) => '${e.key}=${e.value}')
         .join(', ');
-    return params.isEmpty ? rule.label : '${rule.label}  ($params)';
+    return '${rule.enabled ? '' : 'Disabled: '}${rule.label}${params.isEmpty ? '' : '  ($params)'}';
   }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    if (_creating) {
+      return RuleSetEditor(
+        state: state,
+        onClose: () => setState(() => _creating = false),
+      );
+    }
     return ListenableBuilder(
       listenable: state,
       builder: (context, _) {
@@ -48,9 +62,38 @@ class RulesScreen extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 16),
+              FilledButton.icon(
+                onPressed: state.isAuthenticated
+                    ? () => setState(() => _creating = true)
+                    : null,
+                icon: const Icon(Icons.add),
+                label: const Text('Create rule set'),
+              ),
+              if (state.errorMessage != null)
+                Text(
+                  state.errorMessage!,
+                  style: TextStyle(color: theme.colorScheme.error),
+                ),
+              const SizedBox(height: 12),
+              TextButton.icon(
+                onPressed: state.refreshRuleSets,
+                icon: const Icon(Icons.refresh),
+                label: const Text('Refresh profiles'),
+              ),
               Expanded(
                 child: ruleSets.isEmpty
-                    ? const Center(child: CircularProgressIndicator())
+                    ? Center(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Text('No saved rule sets yet.'),
+                            TextButton(
+                              onPressed: state.refreshRuleSets,
+                              child: const Text('Refresh'),
+                            ),
+                          ],
+                        ),
+                      )
                     : ListView.builder(
                         itemCount: ruleSets.length,
                         itemBuilder: (context, i) {
@@ -64,11 +107,13 @@ class RulesScreen extends StatelessWidget {
                                 children: [
                                   Row(
                                     children: [
-                                      Text(
-                                        rs.name,
-                                        style: const TextStyle(
-                                          fontWeight: FontWeight.w700,
-                                          fontSize: 16,
+                                      Expanded(
+                                        child: Text(
+                                          rs.name,
+                                          style: const TextStyle(
+                                            fontWeight: FontWeight.w700,
+                                            fontSize: 16,
+                                          ),
                                         ),
                                       ),
                                       const SizedBox(width: 8),
@@ -79,7 +124,6 @@ class RulesScreen extends StatelessWidget {
                                         ),
                                         visualDensity: VisualDensity.compact,
                                       ),
-                                      const Spacer(),
                                       if (rs.isActive)
                                         const Chip(
                                           avatar: Icon(Icons.check, size: 14),

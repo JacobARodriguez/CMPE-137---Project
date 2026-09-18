@@ -16,8 +16,10 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from dataclasses import asdict
 from datetime import datetime
 
+from app.catalyst_identity import event_key
 from app.domain import (
     WINDOW_DURATIONS,
     Catalyst,
@@ -64,6 +66,7 @@ def catalyst_from_earnings(surprise: EarningsSurprise) -> Catalyst:
     now = utcnow()
     return Catalyst(
         ticker=surprise.ticker,
+        id=event_key("finnhub", surprise.ticker, "earnings", asdict(surprise)),
         type=CatalystType.EARNINGS_SURPRISE,
         source=CatalystSource.FINNHUB,
         direction=direction,
@@ -85,11 +88,14 @@ def catalyst_from_earnings(surprise: EarningsSurprise) -> Catalyst:
 
 
 def catalyst_from_insider(txn: InsiderTransaction, source: CatalystSource) -> Catalyst:
-    catalyst_type = CatalystType.INSIDER_BUY if txn.is_purchase else CatalystType.INSIDER_SELL
+    catalyst_type = (
+        CatalystType.INSIDER_BUY if txn.is_purchase else CatalystType.INSIDER_SELL
+    )
     direction = Direction.BULLISH if txn.is_purchase else Direction.BEARISH
     now = utcnow()
     return Catalyst(
         ticker=txn.ticker,
+        id=event_key(source.value, txn.ticker, "insider", asdict(txn)),
         type=catalyst_type,
         source=source,
         direction=direction,
@@ -112,6 +118,7 @@ def catalyst_from_options_flow(event: OptionsFlowEvent) -> Catalyst:
     now = utcnow()
     return Catalyst(
         ticker=event.ticker,
+        id=event_key("unusual_whales", event.ticker, "options", asdict(event)),
         type=CatalystType.OPTIONS_FLOW,
         source=CatalystSource.UNUSUAL_WHALES,
         direction=event.direction,
@@ -136,7 +143,9 @@ async def catalyst_from_news(
     assessment = await scorer.score(item.ticker, f"{item.headline}\n\n{item.body}")
     if assessment.score < MIN_MATERIALITY:
         logger.debug(
-            "Dropping immaterial news for %s (score %.2f)", item.ticker, assessment.score
+            "Dropping immaterial news for %s (score %.2f)",
+            item.ticker,
+            assessment.score,
         )
         return None
 
@@ -146,6 +155,9 @@ async def catalyst_from_news(
     )
     return Catalyst(
         ticker=item.ticker,
+        id=event_key(
+            "alpaca", item.ticker, "news", item.url, item.published_at, item.headline
+        ),
         type=catalyst_type,
         source=CatalystSource.ALPACA,
         direction=assessment.direction,

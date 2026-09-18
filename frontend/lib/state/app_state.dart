@@ -64,6 +64,7 @@ class AlertFilters {
 
 class AppState extends ChangeNotifier {
   AppState({required this.api, required this.socket}) {
+    api.onUnauthorized = _expireSession;
     _socketSub = socket.alerts.listen(_onPushedAlert);
     _statusSub = socket.status.listen((s) {
       socketStatus = s;
@@ -90,6 +91,25 @@ class AppState extends ChangeNotifier {
   /// Alerts that arrived over the socket since the last manual refresh, so the
   /// UI can badge them as new.
   final Set<int> unseenAlertIds = {};
+  int _sessionVersion = 0;
+
+  void _expireSession() {
+    _clearSession();
+    errorMessage = 'Your session expired. Please sign in again.';
+    notifyListeners();
+  }
+
+  void _clearSession() {
+    _sessionVersion++;
+    unawaited(socket.disconnect());
+    api.logout();
+    isAuthenticated = false;
+    alerts = [];
+    watchlist = [];
+    ruleSets = [];
+    filters = const AlertFilters();
+    unseenAlertIds.clear();
+  }
 
   // -------------------------------------------------------------- auth -----
 
@@ -108,7 +128,7 @@ class AppState extends ChangeNotifier {
       isAuthenticated = true;
       socket.connect(token);
       await refreshAll();
-      return true;
+      return isAuthenticated;
     } on ApiException catch (e) {
       errorMessage = e.message;
       return false;
@@ -122,13 +142,8 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> logout() async {
-    await socket.disconnect();
-    api.logout();
-    isAuthenticated = false;
-    alerts = [];
-    watchlist = [];
-    ruleSets = [];
-    unseenAlertIds.clear();
+    _clearSession();
+    errorMessage = null;
     notifyListeners();
   }
 
@@ -139,10 +154,11 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> refreshAlerts() async {
+    final version = _sessionVersion;
     isLoading = true;
     notifyListeners();
     try {
-      alerts = await api.fetchAlerts(
+      final loaded = await api.fetchAlerts(
         tickers: filters.tickers,
         catalystTypes: filters.catalystTypes,
         direction: filters.direction,
@@ -150,11 +166,12 @@ class AppState extends ChangeNotifier {
         confirmedOnly: filters.confirmedOnly,
         sortBy: filters.sortBy,
       );
+      if (version != _sessionVersion) return;
+      alerts = loaded;
       unseenAlertIds.clear();
       errorMessage = null;
     } on ApiException catch (e) {
-      errorMessage = e.message;
-      if (e.isUnauthorized) isAuthenticated = false;
+      if (version == _sessionVersion) errorMessage = e.message;
     } on Exception catch (e) {
       errorMessage = 'Could not load alerts. $e';
     } finally {
@@ -164,51 +181,118 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> refreshWatchlist() async {
+    final version = _sessionVersion;
     try {
-      watchlist = await api.fetchWatchlist();
-    } on Exception {
-      // The dashboard is still usable without the watchlist sidebar.
+      final loaded = await api.fetchWatchlist();
+      if (version == _sessionVersion) watchlist = loaded;
+    } on Exception catch (e) {
+      if (version == _sessionVersion) {
+        errorMessage = 'Could not load watchlist. $e';
+      }
     }
     notifyListeners();
   }
 
-  Future<void> refreshRuleSets() async {
+  Future<bool> refreshRuleSets() async {
+    final version = _sessionVersion;
     try {
-      ruleSets = await api.fetchRuleSets();
-    } on Exception {
-      // Non-fatal for the dashboard.
+      final loaded = await api.fetchRuleSets();
+      if (version != _sessionVersion) return false;
+      ruleSets = loaded;
+      errorMessage = null;
+    } on Exception catch (e) {
+      if (version == _sessionVersion) {
+        errorMessage = 'Could not load rule sets. $e';
+      }
+      notifyListeners();
+      return false;
     }
     notifyListeners();
+    return true;
   }
 
   Future<void> addTicker(String ticker) async {
+    final version = _sessionVersion;
     try {
       final item = await api.addTicker(ticker.trim().toUpperCase());
+      if (version != _sessionVersion) return;
       watchlist = [...watchlist, item]
         ..sort((a, b) => a.ticker.compareTo(b.ticker));
       errorMessage = null;
     } on ApiException catch (e) {
-      errorMessage = e.message;
+      if (!e.isUnauthorized || isAuthenticated) errorMessage = e.message;
     }
     notifyListeners();
   }
 
   Future<void> removeTicker(String ticker) async {
+    final version = _sessionVersion;
     try {
       await api.removeTicker(ticker);
+      if (version != _sessionVersion) return;
       watchlist = watchlist.where((w) => w.ticker != ticker).toList();
     } on ApiException catch (e) {
-      errorMessage = e.message;
+      if (!e.isUnauthorized || isAuthenticated) errorMessage = e.message;
     }
     notifyListeners();
   }
 
   Future<void> activateRuleSet(int id) async {
+    final version = _sessionVersion;
     try {
+      errorMessage = null;
       await api.activateRuleSet(id);
+      if (version != _sessionVersion) return;
       await refreshRuleSets();
     } on ApiException catch (e) {
-      errorMessage = e.message;
+      if (!e.isUnauthorized || isAuthenticated) errorMessage = e.message;
+      notifyListeners();
+    } on Exception catch (e) {
+      errorMessage = 'Could not activate rule set. $e';
+      notifyListeners();
+    }
+  }
+
+  Future<bool> createRuleSet({
+    required String name,
+    required String combinator,
+    required List<RuleSpec> rules,
+    required bool isActive,
+  }) async {
+    final version = _sessionVersion;
+    errorMessage = null;
+    try {
+      final created = await api.createRuleSet(
+        name: name,
+        combinator: combinator,
+        rules: rules,
+        isActive: isActive,
+      );
+      if (version != _sessionVersion) return false;
+      // Keep the saved result even if the follow-up GET fails; do not invite
+      // a duplicate POST by reporting a successful save as a failed save.
+      ruleSets = [
+        for (final existing in ruleSets)
+          RuleSet(
+            id: existing.id,
+            name: existing.name,
+            combinator: existing.combinator,
+            isActive: created.isActive ? false : existing.isActive,
+            rules: existing.rules,
+          ),
+        created,
+      ];
+      await refreshRuleSets();
+      return version == _sessionVersion;
+    } on ApiException catch (e) {
+      if (version == _sessionVersion) errorMessage = e.message;
+      return false;
+    } on Exception {
+      if (version == _sessionVersion) {
+        errorMessage = 'Could not reach the server. Please try again.';
+      }
+      return false;
+    } finally {
       notifyListeners();
     }
   }
@@ -226,6 +310,7 @@ class AppState extends ChangeNotifier {
   // ------------------------------------------------------------ socket -----
 
   void _onPushedAlert(Alert alert) {
+    if (!isAuthenticated) return;
     // Drop a push that the current filters would hide, so the list stays
     // consistent with what the user asked to see.
     if (!_matchesFilters(alert)) return;
@@ -258,6 +343,7 @@ class AppState extends ChangeNotifier {
 
   @override
   void dispose() {
+    api.onUnauthorized = null;
     _socketSub.cancel();
     _statusSub.cancel();
     socket.dispose();

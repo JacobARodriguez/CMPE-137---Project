@@ -10,6 +10,7 @@ from __future__ import annotations
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.catalyst_identity import catalyst_key
 from app.db.models import AlertRow, CatalystRow, OutcomeRow, RuleSetRow, WatchlistItem
 from app.domain import (
     Alert,
@@ -19,26 +20,38 @@ from app.domain import (
     RuleSpec,
     RuleType,
 )
+from app.rule_parameters import validate_parameters
 
 
 def rule_set_to_domain(row: RuleSetRow) -> RuleSet:
     """DB row -> the immutable RuleSet the rule engine consumes."""
     specs: list[RuleSpec] = []
+    invalid = False
     for r in row.rules:
+        if not r.enabled:
+            continue
         try:
             rule_type = RuleType(r.type)
+            validate_parameters(rule_type, r.params)
         except ValueError:
-            # An unknown rule type is data we cannot evaluate; skip rather than
-            # crash the whole cycle for every user sharing this profile.
-            continue
-        specs.append(RuleSpec(type=rule_type, params=r.params or {}, enabled=r.enabled))
+            # Fail the whole profile closed; never turn a broken AND into a
+            # weaker profile or let malformed data break another user's cycle.
+            invalid = True
+            break
+        specs.append(RuleSpec(type=rule_type, params=r.params, enabled=True))
+
+    try:
+        combinator = Combinator(row.combinator)
+    except ValueError:
+        invalid = True
+        combinator = Combinator.OR
 
     return RuleSet(
         id=row.id,
         user_id=row.user_id,
         name=row.name,
-        combinator=Combinator(row.combinator),
-        rules=tuple(specs),
+        combinator=combinator,
+        rules=() if invalid else tuple(specs),
     )
 
 
@@ -59,10 +72,7 @@ async def load_watchers(session: AsyncSession) -> list[tuple[str, int, RuleSet]]
 
 async def persist_catalyst(session: AsyncSession, catalyst: Catalyst) -> CatalystRow:
     """Upsert by external key so re-detection does not duplicate rows."""
-    key = catalyst.id or (
-        f"{catalyst.ticker}:{catalyst.type.value}:"
-        f"{int(catalyst.window_expires_at.timestamp())}"
-    )
+    key = catalyst_key(catalyst)
     existing = await session.scalar(
         select(CatalystRow).where(CatalystRow.external_key == key)
     )
@@ -87,7 +97,7 @@ async def persist_catalyst(session: AsyncSession, catalyst: Catalyst) -> Catalys
     return row
 
 
-async def persist_alert(session: AsyncSession, alert: Alert) -> AlertRow:
+async def persist_alert(session: AsyncSession, alert: Alert) -> AlertRow | None:
     """Write an alert and open its outcome row.
 
     The outcome row is created immediately, with the horizon price still null.
@@ -95,6 +105,14 @@ async def persist_alert(session: AsyncSession, alert: Alert) -> AlertRow:
     the table usable as a training set later.
     """
     catalyst_row = await persist_catalyst(session, alert.catalyst)
+    existing = await session.scalar(
+        select(AlertRow.id).where(
+            AlertRow.user_id == alert.user_id,
+            AlertRow.catalyst_id == catalyst_row.id,
+        )
+    )
+    if existing is not None:
+        return None
 
     row = AlertRow(
         user_id=alert.user_id,

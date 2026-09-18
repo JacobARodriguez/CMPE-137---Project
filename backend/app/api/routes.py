@@ -245,13 +245,18 @@ async def delete_rule_set(
     user: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_session),
 ) -> None:
-    result = await session.execute(
-        delete(RuleSetRow).where(
+    target = await session.scalar(
+        select(RuleSetRow).where(
             RuleSetRow.id == rule_set_id, RuleSetRow.user_id == user.id
         )
     )
-    if result.rowcount == 0:
+    if target is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Rule set not found")
+    if target.is_active:
+        raise HTTPException(
+            409, "Activate another rule set before deleting this profile"
+        )
+    await session.delete(target)
     await session.commit()
 
 

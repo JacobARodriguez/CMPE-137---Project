@@ -12,7 +12,7 @@ python -m venv .venv
 pip install -r requirements.txt
 
 python -m app.demo               # see the pipeline run offline
-python -m pytest                 # 27 tests, all offline
+python -m pytest                 # all offline tests
 uvicorn app.main:app --reload    # API on http://127.0.0.1:8000
 ```
 
@@ -78,6 +78,50 @@ implementation for that provider only when set.
 Built and tested: the full pipeline on mocks, rule engine, ranking, backtest,
 auth, watchlist and rule-set CRUD, alert queries with filters, WebSocket push,
 outcome logging.
+
+Rule creation rejects blank names, all-disabled profiles, unknown rules or
+parameters, nonpositive/nonfinite numbers, fractional periods, and fast EMA
+periods greater than or equal to slow EMA periods. Omitted supported parameters
+use the evaluator's defaults. Invalid legacy parameters fail closed during
+evaluation. Deleting an active profile returns 409: activate a replacement first.
+
+## Tests and checks
+
+From `backend/`, with the virtual environment activated:
+
+```bash
+python -m pytest
+python -m pytest tests/test_api.py
+python -m pytest tests/test_regressions.py
+python -m app.demo
+python -m compileall -q app tests
+```
+
+`test_api.py` uses HTTPX ASGI transport against actual FastAPI routes, real
+password hashing/JWT auth, and a new temporary SQLite database for every test.
+Foreign keys are enabled. Dependency overrides force mock providers and bypass
+the normal lifespan, so there is no polling worker, Redis, PostgreSQL, provider
+API, or access to your existing local database. Fixtures clear settings
+environment variables and block network connections after the Windows asyncio
+loop creates its internal socket pair. Overrides and engines are cleaned up
+after each test. Existing pipeline tests remain in place.
+
+Coverage includes auth, watchlist CRUD/duplicates, profile creation/activation,
+ownership, invalid inputs, active-profile deletion, alert filtering, and backtest
+ownership. Audit regressions cover repeated polls, event identity, window-store
+behavior (Redis via an in-process fake), persistence deduplication, and fan-out
+profile IDs. No additional backend runtime/test dependency is required.
+
+Optional Python lint/format tool: `python -m pip install ruff`. Run
+`python -m ruff check app tests` and `python -m ruff format --check app tests`
+to inspect repository-wide results; legacy lint/format findings remain outside
+this focused change. Changed Python files are formatted with Ruff.
+
+Deduplication is designed for the current single polling worker. It suppresses
+repeat alerts per user/event, including after restart using persisted alerts.
+See [audit boundaries](../docs/ARCHITECTURE.md#audit-boundaries) for retention,
+old-data, and multi-worker limitations. No schema migration or new environment
+variable is introduced by this work.
 
 **Not built — `app/services/real.py` raises `ServiceNotWired`.** Real provider
 clients are the next milestone. Each stub records the endpoint and auth shape it

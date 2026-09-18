@@ -31,7 +31,6 @@ from datetime import datetime, timedelta
 from app.domain import (
     Alert,
     AlertStatus,
-    Bar,
     Catalyst,
     RuleSet,
     utcnow,
@@ -89,7 +88,9 @@ class PipelineRunner:
         self._bar_lookback = bar_lookback
         self._catalyst_lookback = catalyst_lookback
 
-    async def run_cycle(self, watchers_by_ticker: dict[str, list[Watcher]]) -> tuple[list[Alert], CycleReport]:
+    async def run_cycle(
+        self, watchers_by_ticker: dict[str, list[Watcher]]
+    ) -> tuple[list[Alert], CycleReport]:
         """Poll every ticker once and return the alerts confirmed this cycle."""
         report = CycleReport(started_at=utcnow())
         report.windows_expired = await self._windows.purge_expired()
@@ -141,11 +142,11 @@ class PipelineRunner:
 
         # ---- Stage 4: confirm, once per DISTINCT rule set -------------------
         distinct: dict[str, RuleSet] = {}
-        users_by_fingerprint: dict[str, list[int]] = defaultdict(list)
+        users_by_fingerprint: dict[str, list[Watcher]] = defaultdict(list)
         for watcher in watchers:
             fp = watcher.rule_set.fingerprint()
             distinct.setdefault(fp, watcher.rule_set)
-            users_by_fingerprint[fp].append(watcher.user_id)
+            users_by_fingerprint[fp].append(watcher)
 
         alerts: list[Alert] = []
         for catalyst in open_catalysts:
@@ -163,17 +164,17 @@ class PipelineRunner:
                 confidence = self._ranker.score(ranking_input)
                 why = self._ranker.explain(ranking_input)
 
-                for user_id in users_by_fingerprint[fingerprint]:
+                for watcher in users_by_fingerprint[fingerprint]:
                     alerts.append(
                         Alert(
-                            user_id=user_id,
+                            user_id=watcher.user_id,
                             ticker=ticker,
                             direction=catalyst.direction,
                             confidence=confidence,
                             why=why,
                             catalyst=catalyst,
                             confirmation=result,
-                            rule_set_id=rule_set.id,
+                            rule_set_id=watcher.rule_set.id,
                             status=AlertStatus.CONFIRMED,
                         )
                     )

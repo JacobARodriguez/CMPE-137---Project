@@ -28,21 +28,16 @@ from app.domain import (
     RuleType,
 )
 from app.pipeline.indicators import average_volume, ema, opening_range, vwap
-
-# Defaults applied when a rule's params omit a field.
-RULE_DEFAULTS: dict[RuleType, dict] = {
-    RuleType.ORB: {"minutes": 15, "threshold_pct": 0.1},
-    RuleType.EMA_CROSS: {"fast": 9, "slow": 21},
-    RuleType.VOLUME_SPIKE: {"lookback": 20, "multiple": 2.0},
-    RuleType.VWAP_RECLAIM: {"lookback": 30},
-}
+from app.rule_parameters import RULE_DEFAULTS, validate_parameters
 
 
 def _param(spec: RuleSpec, key: str):
     return spec.params.get(key, RULE_DEFAULTS[spec.type][key])
 
 
-def _eval_orb(bars: Sequence[Bar], spec: RuleSpec, direction: Direction) -> RuleHit | None:
+def _eval_orb(
+    bars: Sequence[Bar], spec: RuleSpec, direction: Direction
+) -> RuleHit | None:
     """Opening-range breakout: price closes beyond the opening range."""
     minutes = int(_param(spec, "minutes"))
     threshold_pct = float(_param(spec, "threshold_pct"))
@@ -72,7 +67,9 @@ def _eval_orb(bars: Sequence[Bar], spec: RuleSpec, direction: Direction) -> Rule
     return None
 
 
-def _eval_ema_cross(bars: Sequence[Bar], spec: RuleSpec, direction: Direction) -> RuleHit | None:
+def _eval_ema_cross(
+    bars: Sequence[Bar], spec: RuleSpec, direction: Direction
+) -> RuleHit | None:
     """Fast EMA on the correct side of slow EMA, having crossed on this bar."""
     fast_p = int(_param(spec, "fast"))
     slow_p = int(_param(spec, "slow"))
@@ -104,7 +101,9 @@ def _eval_ema_cross(bars: Sequence[Bar], spec: RuleSpec, direction: Direction) -
     return None
 
 
-def _eval_volume_spike(bars: Sequence[Bar], spec: RuleSpec, direction: Direction) -> RuleHit | None:
+def _eval_volume_spike(
+    bars: Sequence[Bar], spec: RuleSpec, direction: Direction
+) -> RuleHit | None:
     """Current bar's volume is a multiple of recent average, moving the right way."""
     lookback = int(_param(spec, "lookback"))
     multiple = float(_param(spec, "multiple"))
@@ -126,7 +125,9 @@ def _eval_volume_spike(bars: Sequence[Bar], spec: RuleSpec, direction: Direction
     )
 
 
-def _eval_vwap_reclaim(bars: Sequence[Bar], spec: RuleSpec, direction: Direction) -> RuleHit | None:
+def _eval_vwap_reclaim(
+    bars: Sequence[Bar], spec: RuleSpec, direction: Direction
+) -> RuleHit | None:
     """Price crosses back through VWAP in the direction of the catalyst."""
     lookback = int(_param(spec, "lookback"))
     if len(bars) < 2:
@@ -142,9 +143,7 @@ def _eval_vwap_reclaim(bars: Sequence[Bar], spec: RuleSpec, direction: Direction
             RuleType.VWAP_RECLAIM, direction, f"Reclaimed VWAP at {level:.2f}"
         )
     if direction is Direction.BEARISH and prev_close >= prev_level and close < level:
-        return RuleHit(
-            RuleType.VWAP_RECLAIM, direction, f"Lost VWAP at {level:.2f}"
-        )
+        return RuleHit(RuleType.VWAP_RECLAIM, direction, f"Lost VWAP at {level:.2f}")
     return None
 
 
@@ -187,6 +186,12 @@ def evaluate_rule_set(
     visible = bars[: end + 1]
 
     active = [r for r in rule_set.rules if r.enabled]
+    # Legacy data must fail closed, never partially confirm a malformed profile.
+    try:
+        for spec in active:
+            validate_parameters(spec.type, spec.params)
+    except ValueError:
+        return ConfirmationResult(False, (), visible[-1].ts)
     if not active:
         return ConfirmationResult(False, (), visible[-1].ts)
 

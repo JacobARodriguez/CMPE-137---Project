@@ -52,6 +52,8 @@ async def poll_loop(app: FastAPI) -> None:
                 payloads: dict[int, list[dict]] = {}
                 for alert in alerts:
                     row = await persist_alert(session, alert)
+                    if row is None:
+                        continue
                     payloads.setdefault(alert.user_id, []).append(alert_to_payload(row))
                 await session.commit()
 

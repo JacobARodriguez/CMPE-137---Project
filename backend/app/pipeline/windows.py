@@ -14,9 +14,10 @@ from __future__ import annotations
 import json
 import logging
 from collections import defaultdict
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Protocol, runtime_checkable
 
+from app.catalyst_identity import catalyst_key
 from app.domain import Catalyst, CatalystSource, CatalystType, Direction, utcnow
 
 logger = logging.getLogger(__name__)
@@ -28,7 +29,9 @@ _REDIS_KEY_PREFIX = "confluence:windows:"
 class WindowStore(Protocol):
     async def open_window(self, catalyst: Catalyst) -> None: ...
 
-    async def active(self, ticker: str, now: datetime | None = None) -> list[Catalyst]: ...
+    async def active(
+        self, ticker: str, now: datetime | None = None
+    ) -> list[Catalyst]: ...
 
     async def close(self, ticker: str, catalyst_id: str) -> None: ...
 
@@ -37,10 +40,7 @@ class WindowStore(Protocol):
 
 def _catalyst_key(catalyst: Catalyst) -> str:
     """Stable identity so re-detecting the same event does not duplicate it."""
-    return (
-        f"{catalyst.ticker}:{catalyst.type.value}:"
-        f"{catalyst.headline}:{int(catalyst.window_expires_at.timestamp())}"
-    )
+    return catalyst_key(catalyst)
 
 
 def _to_json(catalyst: Catalyst) -> str:
@@ -83,21 +83,29 @@ class InMemoryWindowStore:
 
     def __init__(self) -> None:
         self._by_ticker: dict[str, dict[str, Catalyst]] = defaultdict(dict)
+        self._seen: dict[str, datetime] = {}
 
     async def open_window(self, catalyst: Catalyst) -> None:
         key = _catalyst_key(catalyst)
         catalyst.id = catalyst.id or key
+        if key in self._seen:
+            return
+        # Exceeds the runner's 24h lookback and longest confirmation window.
+        self._seen[key] = utcnow() + timedelta(hours=48)
         self._by_ticker[catalyst.ticker][key] = catalyst
 
     async def active(self, ticker: str, now: datetime | None = None) -> list[Catalyst]:
         now = now or utcnow()
-        return [c for c in self._by_ticker.get(ticker, {}).values() if not c.expired(now)]
+        return [
+            c for c in self._by_ticker.get(ticker, {}).values() if not c.expired(now)
+        ]
 
     async def close(self, ticker: str, catalyst_id: str) -> None:
         self._by_ticker.get(ticker, {}).pop(catalyst_id, None)
 
     async def purge_expired(self, now: datetime | None = None) -> int:
         now = now or utcnow()
+        self._seen = {key: expiry for key, expiry in self._seen.items() if expiry > now}
         removed = 0
         for ticker, windows in self._by_ticker.items():
             expired = [k for k, c in windows.items() if c.expired(now)]
@@ -124,6 +132,8 @@ class RedisWindowStore:
     async def open_window(self, catalyst: Catalyst) -> None:
         key = _catalyst_key(catalyst)
         catalyst.id = catalyst.id or key
+        if not await self._redis.set(f"confluence:seen:{key}", "1", nx=True, ex=172800):
+            return
         await self._redis.hset(self._key(catalyst.ticker), key, _to_json(catalyst))
         # Longest configured window is 24h; give the key generous headroom.
         await self._redis.expire(self._key(catalyst.ticker), 60 * 60 * 36)
@@ -179,7 +189,8 @@ async def build_window_store(redis_url: str | None) -> WindowStore:
         return RedisWindowStore(client)
     except Exception:  # noqa: BLE001 - Redis is optional; degrade cleanly
         logger.warning(
-            "Redis unavailable at %s; using in-memory window store", redis_url,
+            "Redis unavailable at %s; using in-memory window store",
+            redis_url,
             exc_info=True,
         )
         return InMemoryWindowStore()

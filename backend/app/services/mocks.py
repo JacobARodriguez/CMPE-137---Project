@@ -13,9 +13,10 @@ from datetime import datetime, timedelta, timezone
 
 from app.domain import Bar, Direction
 from app.services._series import (
-    breaks_out,
     generate_bars,
     mock_direction,
+)
+from app.services._series import (
     seed_of as _seed,
 )
 from app.services.base import (
@@ -41,7 +42,9 @@ class MockMarketData:
             return []
         bullish = mock_direction(ticker) is Direction.BULLISH
         if bullish:
-            headline = f"{ticker} announces expanded buyback and raises full-year guidance"
+            headline = (
+                f"{ticker} announces expanded buyback and raises full-year guidance"
+            )
         else:
             headline = f"{ticker} withdraws guidance amid softening demand"
         return [
@@ -53,7 +56,10 @@ class MockMarketData:
                     "with the SEC. Management characterised the impact as "
                     "significant to full-year results."
                 ),
-                published_at=datetime.now(timezone.utc) - timedelta(minutes=5),
+                published_at=datetime.now(timezone.utc).replace(
+                    hour=0, minute=0, second=0, microsecond=0
+                )
+                - timedelta(minutes=5),
                 url=f"https://example.invalid/news/{ticker.lower()}",
             )
         ]
@@ -62,7 +68,9 @@ class MockMarketData:
 class MockOptionsFlow:
     """Stands in for Unusual Whales."""
 
-    async def get_unusual_flow(self, ticker: str, since: datetime) -> list[OptionsFlowEvent]:
+    async def get_unusual_flow(
+        self, ticker: str, since: datetime
+    ) -> list[OptionsFlowEvent]:
         seed = _seed(ticker)
         if seed % 2 != 0:
             return []
@@ -74,7 +82,10 @@ class MockOptionsFlow:
                 premium_usd=float(250_000 + seed % 750_000),
                 direction=direction,
                 contract=f"{ticker} {side}",
-                observed_at=datetime.now(timezone.utc) - timedelta(minutes=3),
+                observed_at=datetime.now(timezone.utc).replace(
+                    hour=0, minute=0, second=0, microsecond=0
+                )
+                - timedelta(minutes=3),
             )
         ]
 
@@ -90,7 +101,10 @@ class MockOptionsFlow:
                 insider_name="J. Officer",
                 is_purchase=mock_direction(ticker) is Direction.BULLISH,
                 value_usd=float(120_000 + seed % 2_000_000),
-                filed_at=datetime.now(timezone.utc) - timedelta(hours=2),
+                filed_at=datetime.now(timezone.utc).replace(
+                    hour=0, minute=0, second=0, microsecond=0
+                )
+                - timedelta(hours=2),
             )
         ]
 
@@ -113,7 +127,10 @@ class MockFundamentals:
                 period="Q3",
                 eps_actual=round(actual, 4),
                 eps_estimate=round(estimate, 4),
-                reported_at=datetime.now(timezone.utc) - timedelta(minutes=20),
+                reported_at=datetime.now(timezone.utc).replace(
+                    hour=0, minute=0, second=0, microsecond=0
+                )
+                - timedelta(minutes=20),
             )
         ]
 
@@ -131,7 +148,10 @@ class MockFilings:
                 insider_name="A. Director",
                 is_purchase=True,
                 value_usd=float(80_000 + seed % 400_000),
-                filed_at=datetime.now(timezone.utc) - timedelta(hours=6),
+                filed_at=datetime.now(timezone.utc).replace(
+                    hour=0, minute=0, second=0, microsecond=0
+                )
+                - timedelta(hours=6),
             )
         ]
 
@@ -139,16 +159,40 @@ class MockFilings:
 # Keyword tables for the offline materiality heuristic. Not a model -- just a
 # transparent, deterministic stand-in so the pipeline runs with no keys.
 _BULLISH_TERMS = (
-    "raises", "raised", "beat", "buyback", "expanded", "record", "upgrade",
-    "accelerating", "approval", "awarded",
+    "raises",
+    "raised",
+    "beat",
+    "buyback",
+    "expanded",
+    "record",
+    "upgrade",
+    "accelerating",
+    "approval",
+    "awarded",
 )
 _BEARISH_TERMS = (
-    "withdraws", "cuts", "miss", "investigation", "recall", "downgrade",
-    "resign", "delay", "impairment", "softening",
+    "withdraws",
+    "cuts",
+    "miss",
+    "investigation",
+    "recall",
+    "downgrade",
+    "resign",
+    "delay",
+    "impairment",
+    "softening",
 )
 _MATERIAL_TERMS = (
-    "guidance", "8-k", "material", "sec", "merger", "acquisition", "restate",
-    "bankruptcy", "dividend", "full-year",
+    "guidance",
+    "8-k",
+    "material",
+    "sec",
+    "merger",
+    "acquisition",
+    "restate",
+    "bankruptcy",
+    "dividend",
+    "full-year",
 )
 
 

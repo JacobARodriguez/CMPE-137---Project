@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import BaseModel, EmailStr, Field, field_validator, model_validator
 
 from app.domain import (
     AlertStatus,
@@ -17,6 +17,7 @@ from app.domain import (
     Direction,
     RuleType,
 )
+from app.rule_parameters import validate_parameters
 
 # ----------------------------------------------------------------- auth ------
 
@@ -71,6 +72,19 @@ class RuleSetCreate(BaseModel):
     combinator: Combinator = Combinator.OR
     rules: list[RuleSpecPayload] = Field(min_length=1)
     is_active: bool = True
+
+    @field_validator("name", mode="before")
+    @classmethod
+    def trim_name(cls, value):
+        return value.strip() if isinstance(value, str) else value
+
+    @model_validator(mode="after")
+    def validate_rules(self):
+        if not any(rule.enabled for rule in self.rules):
+            raise ValueError("Enable at least one rule")
+        for rule in self.rules:
+            validate_parameters(rule.type, rule.params)
+        return self
 
 
 class RuleSetResponse(BaseModel):

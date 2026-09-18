@@ -83,12 +83,18 @@ flutter run --dart-define=CONFLUENCE_API=http://192.168.1.20:8000
 ### 4. Sign in and walk the feature set
 
 Register an account from the login screen — accounts are local to your SQLite
-file, so any email and password will do. Then:
+file; use a valid email and a password of at least eight characters. Then:
 
 1. **Watchlist** — add a few tickers. The pipeline only evaluates tickers
    someone is watching, so an empty watchlist produces no alerts.
-2. **Rules** — create a rule set and activate it. This is the technical
-   confirmation layer that decides which catalysts are promoted to alerts.
+2. **Rules** — choose **Create rule set**, enter a name, choose AND/OR, and
+   configure ORB minutes/threshold percentage, EMA fast/slow periods, volume
+   lookback/multiple, and VWAP lookback. Each rule has an enable switch. Keep
+   **Make active** on to use it immediately, or turn it off to save for later.
+   **Use this** activates a saved profile. Names cannot be blank; enable at
+   least one rule. All numeric values must be positive (periods are whole
+   numbers), and fast EMA must be below slow EMA. Disabled rules retain their
+   configuration and must also have valid values.
 3. **Dashboard** — confirmed alerts land here. New alerts arrive over a
    WebSocket without a refresh.
 4. **Backtest** — replay the active rule set over historical bars. The
@@ -104,15 +110,24 @@ to a one-minute delay before the dashboard fills in. `POLL_INTERVAL_SECONDS` in
 ```bash
 cd backend
 python -m app.demo    # run the pipeline offline and print the result
-python -m pytest      # 27 offline tests
+python -m pytest      # pipeline, API integration, and audit regressions
+python -m pytest tests/test_api.py  # isolated temporary SQLite databases
 ```
 
 ```bash
 cd frontend
+flutter pub get
+flutter analyze
 flutter test
 ```
 
 ### What you are actually seeing
+
+Backend tests exercise real FastAPI routes in-process with temporary databases
+and mock providers. They do not start the polling worker or touch your local
+`confluence.db`; network connections are blocked during tests. Flutter tests
+use fake HTTP and socket transports. See the [backend](backend/README.md) and
+[frontend](frontend/README.md) READMEs for details.
 
 Every data provider is a mock. `app/services/real.py` raises `ServiceNotWired`,
 so no live market data, options flow, filings, or AI materiality scoring is
@@ -605,6 +620,12 @@ These references cover Dart language features, Flutter widgets, application stru
 
 ## Git Workflow
 
+Current application development is on `feature/confluence-scaffold`. The rule
+creator and integration-test work is on `feature/rule-editor-and-api-tests`,
+branched from that scaffold. These features should not be assumed to exist on
+`main`; the older `mobileApp` branch is not the integration base. The working branch is shared on GitHub for review; opening a PR and merging
+are separate actions.
+
 The `main` branch should represent the latest stable, integrated version of the project.
 
 Development work should normally occur on focused branches. Example naming conventions include:
@@ -731,6 +752,15 @@ A smaller complete workflow is preferred over a larger collection of disconnecte
 
 ## Current Status
 
-The repository is currently in the project setup and early implementation phase. The Flutter client lives under `frontend/` and the FastAPI service under `backend/`. Both run end to end on mock data — see [Running the Application Locally](#running-the-application-locally). The project architecture, Agile workflow, feature roadmap, and development conventions are documented.
+On the development branches above, the Flutter client under `frontend/` and
+FastAPI service under `backend/` run the watchlist → catalyst → technical
+confirmation → alert workflow on mock data. The UI supports registration/login,
+watchlists, creating and activating saved rule profiles, filtered alerts, and
+backtests. API integration tests exercise real routes with isolated databases.
 
-Initial implementation work should focus on establishing the backend foundations, provider abstraction, database structure, and one complete vertical path from watchlist data through catalyst detection, materiality analysis, technical confirmation, and alert generation before expanding the number of detectors or attempting paper trading and experimental models.
+Real market-data/filing clients, SEC EDGAR, broker execution, a trained ranker,
+and Firebase/APNs notifications remain unimplemented. Outcome rows are created,
+but later outcome-price collection is not wired. Editing or deleting saved
+profiles in Flutter is still follow-up work (the API supports deleting inactive
+profiles). See [architecture limitations](docs/ARCHITECTURE.md#audit-boundaries)
+before running multiple backend workers or treating demo results as live data.

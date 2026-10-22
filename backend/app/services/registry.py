@@ -80,6 +80,11 @@ def build_services(settings: Settings | None = None) -> ServiceBundle:
         market_data = AlpacaMarketData(
             settings.alpaca_api_key or "", settings.alpaca_api_secret or ""
         )
+        market_data.configure(
+            feed=settings.alpaca_feed,
+            delay_minutes=settings.alpaca_data_delay_minutes,
+            cache_ttl=settings.market_data_cache_seconds,
+        )
         selection["market_data"] = "alpaca"
 
     if settings.use_mock_options_flow:
@@ -98,6 +103,7 @@ def build_services(settings: Settings | None = None) -> ServiceBundle:
         from app.services.real import FinnhubFundamentals
 
         fundamentals = FinnhubFundamentals(settings.finnhub_api_key or "")
+        fundamentals.configure(cache_ttl=settings.earnings_cache_seconds)
         selection["fundamentals"] = "finnhub"
 
     if settings.use_mock_filings:
@@ -107,6 +113,7 @@ def build_services(settings: Settings | None = None) -> ServiceBundle:
         from app.services.real import SecEdgarFilings
 
         filings = SecEdgarFilings(settings.sec_edgar_user_agent)
+        filings.configure(submissions_ttl=settings.submissions_cache_seconds)
         selection["filings"] = "sec_edgar"
 
     materiality, materiality_name = _build_materiality(settings)

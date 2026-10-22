@@ -1,0 +1,22 @@
+<?xml version="1.0"?>
+<ownershipDocument>
+  <issuer><issuerTradingSymbol>AAPL</issuerTradingSymbol></issuer>
+  <reportingOwner><reportingOwnerId><rptOwnerName>Seller Sam</rptOwnerName></reportingOwnerId></reportingOwner>
+  <reportingOwner><reportingOwnerId><rptOwnerName>Trust Theresa</rptOwnerName></reportingOwnerId></reportingOwner>
+  <nonDerivativeTable>
+    <nonDerivativeTransaction>
+      <transactionCoding><transactionCode>S</transactionCode></transactionCoding>
+      <transactionAmounts>
+        <transactionShares><value>100</value></transactionShares>
+        <transactionPricePerShare><value>300.00</value></transactionPricePerShare>
+      </transactionAmounts>
+    </nonDerivativeTransaction>
+    <nonDerivativeTransaction>
+      <transactionCoding><transactionCode>S</transactionCode></transactionCoding>
+      <transactionAmounts>
+        <transactionShares><value>51</value></transactionShares>
+        <transactionPricePerShare><value>343.08</value></transactionPricePerShare>
+      </transactionAmounts>
+    </nonDerivativeTransaction>
+  </nonDerivativeTable>
+</ownershipDocument>

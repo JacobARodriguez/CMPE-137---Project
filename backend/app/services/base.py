@@ -28,6 +28,19 @@ class ServiceNotWired(RuntimeError):
     """
 
 
+class ProviderError(RuntimeError):
+    """A provider call failed in a way the caller should degrade around."""
+
+    def __init__(self, provider: str, message: str, status: int | None = None):
+        super().__init__(f"{provider}: {message}")
+        self.provider = provider
+        self.status = status
+
+
+class ProviderPremiumError(ProviderError):
+    """The credential is valid but not entitled to this endpoint (401/403)."""
+
+
 @dataclass(frozen=True, slots=True)
 class NewsItem:
     ticker: str
@@ -53,6 +66,24 @@ class InsiderTransaction:
     is_purchase: bool
     value_usd: float
     filed_at: datetime
+    # SEC's canonical filing identifier. Defaulted so positional construction
+    # keeps working, and picked up automatically by the `asdict()` in
+    # `catalyst_from_insider`, which is what makes dedup survive a recomputed
+    # `value_usd`. Empty for providers that have no equivalent.
+    accession_no: str = ""
+
+
+@dataclass(frozen=True, slots=True)
+class FilingEvent:
+    """A non-Form-4 SEC filing, currently 8-K company events."""
+
+    ticker: str
+    form: str
+    items: tuple[str, ...]
+    summary: str
+    filed_at: datetime
+    accession_no: str
+    url: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -82,7 +113,7 @@ class MaterialityScore:
 @dataclass(frozen=True, slots=True)
 class OrderRequest:
     ticker: str
-    side: str          # "buy" | "sell"
+    side: str  # "buy" | "sell"
     quantity: float
     client_tag: str = ""
 
@@ -97,7 +128,14 @@ class OrderReceipt:
 
 @runtime_checkable
 class MarketDataService(Protocol):
-    """Price/volume bars and company news (Alpaca in production)."""
+    """Price/volume bars and company news (Alpaca in production).
+
+    `limit` is a floor on history, not a hard cap. A real provider must return
+    the whole of the most recent regular session so the opening-range rule
+    measures the real 09:30 ET range, and a full session is routinely longer
+    than the default `bar_lookback`. Callers that need an exact count (the
+    backtest route) trim the tail themselves.
+    """
 
     async def get_bars(self, ticker: str, limit: int) -> list[Bar]: ...
 
@@ -128,11 +166,13 @@ class FundamentalsService(Protocol):
 
 @runtime_checkable
 class FilingsService(Protocol):
-    """Free SEC EDGAR backstop for Form 4 insider filings."""
+    """Free SEC EDGAR source for Form 4 insider filings and 8-K events."""
 
     async def get_form4(
         self, ticker: str, since: datetime
     ) -> list[InsiderTransaction]: ...
+
+    async def get_8k(self, ticker: str, since: datetime) -> list[FilingEvent]: ...
 
 
 @runtime_checkable

@@ -1,0 +1,48 @@
+{
+ "earningsCalendar": [
+  {
+   "symbol": "AAPL",
+   "date": "2026-10-21",
+   "hour": "amc",
+   "quarter": 3,
+   "year": 2026,
+   "epsEstimate": 1.5,
+   "epsActual": 1.65,
+   "revenueEstimate": 1,
+   "revenueActual": 2
+  },
+  {
+   "symbol": "AAPL",
+   "date": "2026-10-20",
+   "hour": "bmo",
+   "quarter": 2,
+   "year": 2026,
+   "epsEstimate": 2.0,
+   "epsActual": null,
+   "revenueEstimate": 1,
+   "revenueActual": null
+  },
+  {
+   "symbol": "AAPL",
+   "date": "2026-10-19",
+   "hour": "",
+   "quarter": 1,
+   "year": 2026,
+   "epsEstimate": null,
+   "epsActual": 1.1,
+   "revenueEstimate": 1,
+   "revenueActual": 2
+  },
+  {
+   "symbol": "MSFT",
+   "date": "2026-10-21",
+   "hour": "amc",
+   "quarter": 3,
+   "year": 2026,
+   "epsEstimate": 3.0,
+   "epsActual": 3.3,
+   "revenueEstimate": 1,
+   "revenueActual": 2
+  }
+ ]
+}

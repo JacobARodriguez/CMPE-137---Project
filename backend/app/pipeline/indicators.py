@@ -8,6 +8,7 @@ which is what keeps the backtest honest.
 from __future__ import annotations
 
 from collections.abc import Sequence
+from datetime import timedelta
 
 from app.domain import Bar
 
@@ -58,7 +59,13 @@ def opening_range(bars: Sequence[Bar], minutes: int) -> tuple[float, float] | No
     session = [b for b in bars if b.ts.date() == session_date]
     if not session:
         return None
-    window = session[:minutes]
-    if len(window) < min(minutes, len(session)):
+    # Measured by elapsed time, not list position: a real feed drops
+    # zero-volume minutes, so the first N bars can span far more than N
+    # minutes. Identical to a plain slice for a gapless 1-minute series.
+    cutoff = session[0].ts + timedelta(minutes=minutes)
+    window = [b for b in session if b.ts < cutoff]
+    if not window or (
+        len(window) < minutes and session[-1].ts < cutoff - timedelta(minutes=1)
+    ):
         return None
     return max(b.high for b in window), min(b.low for b in window)

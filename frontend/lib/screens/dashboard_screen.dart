@@ -145,6 +145,8 @@ class _Header extends StatelessWidget {
             ],
           ),
           const Spacer(),
+          _DataModeBadge(selection: state.providerSelection),
+          const SizedBox(width: 12),
           _SocketIndicator(status: state.socketStatus),
           const SizedBox(width: 12),
           IconButton(
@@ -185,6 +187,52 @@ class _SocketIndicator extends StatelessWidget {
           ),
           const SizedBox(width: 6),
           Text(label, style: Theme.of(context).textTheme.labelSmall),
+        ],
+      ),
+    );
+  }
+}
+
+/// Mock-vs-live data indicator.
+///
+/// The backend can run entirely on deterministic fake data, and a dashboard
+/// full of synthetic alerts is indistinguishable from a real one. Mock data
+/// must never be mistaken for the market.
+class _DataModeBadge extends StatelessWidget {
+  const _DataModeBadge({required this.selection});
+
+  final Map<String, String> selection;
+
+  @override
+  Widget build(BuildContext context) {
+    // Unknown is not the same as mock: say nothing rather than mislabel.
+    if (selection.isEmpty) return const SizedBox.shrink();
+
+    final theme = Theme.of(context);
+    final live = selection.values.where((v) => v != 'mock' && v != 'paper_mock');
+    final mocked = selection.values.where((v) => v == 'mock' || v == 'paper_mock');
+
+    final (IconData icon, String label, Color color) = live.isEmpty
+        ? (Icons.science_outlined, 'Mock data', theme.colorScheme.onSurfaceVariant)
+        : mocked.isEmpty
+            ? (Icons.cloud_done_outlined, 'Live data', theme.colorScheme.primary)
+            : (Icons.cloud_queue, 'Live data (partial)', theme.colorScheme.tertiary);
+
+    final detail = (selection.entries.toList()
+          ..sort((a, b) => a.key.compareTo(b.key)))
+        .map((e) => '${e.key}: ${e.value}')
+        .join(' · ');
+
+    return Tooltip(
+      message: 'Data sources — $detail',
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          // Icon and text together: this app never conveys state by colour
+          // alone, which the widget tests assert for alert direction too.
+          Icon(icon, size: 14, color: color),
+          const SizedBox(width: 6),
+          Text(label, style: theme.textTheme.labelSmall?.copyWith(color: color)),
         ],
       ),
     );

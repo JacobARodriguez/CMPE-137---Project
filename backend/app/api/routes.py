@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import logging
+
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -31,6 +33,8 @@ from app.security import create_access_token, hash_password, verify_password
 from app.services.registry import build_services
 
 router = APIRouter()
+
+logger = logging.getLogger(__name__)
 
 # ------------------------------------------------------------------ auth -----
 
@@ -337,7 +341,19 @@ async def backtest(
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Rule set not found")
 
     services = build_services(settings)
-    bars = await services.market_data.get_bars(body.ticker.strip().upper(), body.bars)
+    try:
+        bars = await services.market_data.get_bars(
+            body.ticker.strip().upper(), body.bars
+        )
+    except Exception as exc:  # noqa: BLE001 - a dead provider is a 503, not a 500
+        logger.warning("Backtest market data failed for %s: %s", body.ticker, exc)
+        raise HTTPException(
+            status.HTTP_503_SERVICE_UNAVAILABLE, "Market data provider unavailable"
+        ) from exc
+    # `get_bars` returns a history floor, not an exact count, so the backtest
+    # trims to exactly what the caller asked to replay.
+    if body.bars > 0:
+        bars = bars[-body.bars :]
     result = run_backtest(
         body.ticker.strip().upper(),
         bars,

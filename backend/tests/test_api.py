@@ -274,3 +274,37 @@ async def test_alert_persistence_deduplicates_after_runner_restart(api):
                 await session.scalar(select(func.count()).select_from(model))
                 == counts[0]
             )
+
+
+async def test_backtest_returns_503_when_market_data_is_unavailable(api, monkeypatch):
+    """A dead provider is an upstream failure, not an internal server error."""
+    from dataclasses import replace as _replace
+
+    from app.services.registry import build_services as _build
+
+    client, _, settings = api
+    headers = await register(client)
+    rule_id = (await client.get("/rule-sets", headers=headers)).json()[0]["id"]
+
+    class DeadMarketData:
+        async def get_bars(self, ticker, limit):
+            raise RuntimeError("provider down")
+
+        async def get_news(self, ticker, since):
+            return []
+
+    monkeypatch.setattr(
+        "app.api.routes.build_services",
+        lambda s: _replace(_build(s), market_data=DeadMarketData()),
+    )
+    response = await client.post(
+        "/backtest",
+        headers=headers,
+        json={
+            "ticker": "AAPL",
+            "rule_set_id": rule_id,
+            "bars": 100,
+            "horizon_bars": 10,
+        },
+    )
+    assert response.status_code == 503, response.text

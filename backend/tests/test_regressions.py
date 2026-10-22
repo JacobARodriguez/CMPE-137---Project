@@ -183,3 +183,66 @@ async def test_malformed_stored_profiles_do_not_break_fanout(kind, params):
     )
     assert report.errors == []
     assert alerts and {a.user_id for a in alerts} == {1}
+
+
+async def test_opening_range_is_measured_by_elapsed_time_not_list_position():
+    """A real feed drops zero-volume minutes; 15 bars can span far more than 15
+    minutes, and slicing by position would silently widen the opening range."""
+    from datetime import datetime, timezone
+
+    from app.domain import Bar
+    from app.pipeline.indicators import opening_range
+
+    start = datetime(2026, 10, 22, 13, 30, tzinfo=timezone.utc)
+    gapped = []
+    for i in range(20):
+        # A 30-minute hole after the opening range would pull late bars in.
+        offset = i if i < 10 else i + 30
+        gapped.append(
+            Bar(
+                ts=start + timedelta(minutes=offset),
+                open=100.0,
+                high=100.0 + (10.0 if i >= 10 else 1.0),
+                low=99.0,
+                close=100.0,
+                volume=1000.0,
+            )
+        )
+    high, _ = opening_range(gapped, 15)
+    assert high == 101.0
+
+
+async def test_insider_event_key_distinguishes_filings_with_equal_values():
+    """Two officers filing the same dollar amount in one batch used to collapse
+    into a single catalyst; the accession number keeps them distinct."""
+    from app.pipeline.catalysts import catalyst_from_insider
+
+    now = utcnow()
+    base = InsiderTransaction("AAPL", "Officer", True, 100000.0, now, "0001-26-000001")
+    other = replace(base, accession_no="0001-26-000002")
+    first = catalyst_from_insider(base, CatalystSource.SEC_EDGAR)
+    second = catalyst_from_insider(other, CatalystSource.SEC_EDGAR)
+    assert first.id != second.id
+
+
+async def test_a_cycle_survives_a_market_data_provider_that_raises():
+    """The runner gathers get_bars without return_exceptions, so a raising
+    provider used to cost the ticker its entire cycle."""
+
+    class ExplodingMarketData:
+        async def get_bars(self, ticker, limit):
+            raise RuntimeError("provider down")
+
+        async def get_news(self, ticker, since):
+            return []
+
+    services = build_services(Settings(_env_file=None))
+    broken = replace(services, market_data=ExplodingMarketData())
+    runner = PipelineRunner(broken, InMemoryWindowStore(), build_ranker())
+    alerts, report = await runner.run_cycle(
+        group_watchers([("AAPL", 1, DEFAULT_RULES)])
+    )
+    assert alerts == []
+    assert any("bars" in err for err in report.errors)
+    # The cycle still completed and still counted the ticker.
+    assert report.tickers_polled == 1

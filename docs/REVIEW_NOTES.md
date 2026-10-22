@@ -194,3 +194,58 @@ Working tree: 19 modified tracked files and 9 new untracked files, including thi
 report; nothing staged. No commit, push, pull request, or merge was performed.
 `main` remains `bec3d46cc632f586f23568458f1aae5dc9c0ae00`; it was not changed.
 The older `mobileApp` branch was not merged.
+
+---
+
+# Real provider integration — known issues
+
+Recorded during the Alpaca / SEC EDGAR / Finnhub milestone.
+
+## Carried forward deliberately
+
+**The news 8-K sniff is now a duplicate path.** `catalyst_from_news` still
+classifies any Alpaca article whose body contains "8-k" as `FILING_8K`, tagged
+`CatalystSource.ALPACA`. With real SEC 8-Ks flowing, one event can now produce
+two catalysts with different keys, and an article merely *mentioning* an 8-K is
+mislabelled. Left alone this milestone to avoid changing behaviour the existing
+tests pin. Recommended fix: drop the sniff so `catalyst_from_news` only ever
+emits `CatalystType.NEWS`.
+
+**Mock mode never emits an 8-K.** `MockFilings.get_8k` returns `[]` on purpose:
+a mock that emitted 8-Ks would change catalyst and alert counts across the
+existing suite. The real path is covered by provider tests and by direct
+`catalyst_from_filing` tests instead.
+
+**Adding `accession_no` to `InsiderTransaction` changed every insider event
+key, once.** The field is defaulted, so no constructor broke, but because
+`event_key` hashes `asdict(dto)` the hash input changed. On the first cycle
+after deploy, any insider catalyst with an open window can alert one extra
+time. Harmless on a dev database; drain the window store first if it matters.
+
+**No market-hours gate.** The loop still polls at 03:00 ET against a dead tape,
+opening confirmation windows that cannot confirm. Caching absorbs the quota
+cost, but this is the highest-value follow-up and would cut external calls by
+roughly 70%.
+
+**`filings.recent` covers ~1,000 filings.** For a heavy filer that is about a
+year; fine for the 24-hour detection window, but a longer lookback would need
+the paginated `filings.files[]` archives.
+
+**Form 4/A amendments are skipped.** They restate an earlier filing under a new
+accession number, so ingesting them would double-alert. Deduping an amendment
+against its original needs the period-of-report plus reporting-owner pair.
+
+## Measured provider limits
+
+**Finnhub per-symbol earnings queries are useless on the free tier.** Querying
+`/calendar/earnings` with `symbol=` returns only scheduled future rows, whose
+`epsActual` is null, so no surprise can ever be computed. Verified live. The
+client fetches the unfiltered window and narrows in Python instead.
+
+**Alpaca's SIP feed returned 200 on this account**, contrary to the public
+free-tier documentation. The client still defaults to `iex` because that is the
+documented entitlement; `ALPACA_FEED` overrides it.
+
+**The backtest 503 path is defensive, not routine.** `get_bars` catches its own
+failures and returns `[]`, so a dead provider yields a 200 with an empty result
+rather than a 503. The 503 guard remains for an unexpected raise.

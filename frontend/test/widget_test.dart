@@ -148,4 +148,62 @@ void main() {
       expect(find.text('Watching for confluence'), findsOneWidget);
     });
   });
+
+  group('data mode badge', () {
+    testWidgets('stays hidden until health is known', (tester) async {
+      final state = _state();
+      addTearDown(state.dispose);
+
+      await tester.pumpWidget(
+        MaterialApp(home: Scaffold(body: DashboardScreen(state: state))),
+      );
+      await tester.pump();
+
+      // Unknown must not render as "mock": that would claim real data is fake
+      // just because /health has not answered yet.
+      expect(state.providerSelection, isEmpty);
+      expect(find.text('Mock data'), findsNothing);
+      expect(find.text('Live data'), findsNothing);
+    });
+
+    test('selection distinguishes live, mock and mixed backends', () {
+      final state = _state();
+      addTearDown(state.dispose);
+
+      state.providerSelection = const {
+        'market_data': 'mock',
+        'execution': 'paper_mock',
+      };
+      expect(state.hasLiveProviders, isFalse);
+      expect(state.hasMockProviders, isTrue);
+
+      state.providerSelection = const {
+        'market_data': 'alpaca',
+        'filings': 'sec_edgar',
+      };
+      expect(state.hasLiveProviders, isTrue);
+      expect(state.hasMockProviders, isFalse);
+
+      state.providerSelection = const {
+        'market_data': 'alpaca',
+        'options_flow': 'mock',
+      };
+      expect(state.hasLiveProviders, isTrue);
+      expect(state.hasMockProviders, isTrue);
+    });
+
+    testWidgets('is never conveyed by colour alone', (tester) async {
+      final state = _state();
+      addTearDown(state.dispose);
+      state.providerSelection = const {'market_data': 'mock'};
+
+      await tester.pumpWidget(
+        MaterialApp(home: Scaffold(body: DashboardScreen(state: state))),
+      );
+      await tester.pump();
+
+      expect(find.text('Mock data'), findsOneWidget);
+      expect(find.byIcon(Icons.science_outlined), findsOneWidget);
+    });
+  });
 }

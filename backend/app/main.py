@@ -20,6 +20,8 @@ from app.realtime.hub import hub
 from app.repository import alert_to_payload, load_watchers, persist_alert
 from app.schemas import HealthResponse
 from app.security import decode_access_token
+from app.services import status as provider_status
+from app.services.http import aclose_all
 from app.services.registry import build_services
 
 logging.basicConfig(
@@ -100,6 +102,7 @@ async def lifespan(app: FastAPI):
         task.cancel()
         with contextlib.suppress(asyncio.CancelledError):
             await task
+        await aclose_all()
         await dispose_engine()
 
 
@@ -133,7 +136,9 @@ async def health() -> HealthResponse:
     return HealthResponse(
         status="ok",
         environment=get_settings().confluence_env,
-        services=services.selection if services else {},
+        # `selection` says which implementation was chosen; the notes say when
+        # a chosen one is wired but refusing to serve us.
+        services=(services.selection | provider_status.notes()) if services else {},
         window_store=type(window_store).__name__ if window_store else "uninitialised",
     )
 

@@ -758,8 +758,11 @@ confirmation → alert workflow on mock data. The UI supports registration/login
 watchlists, creating and activating saved rule profiles, filtered alerts, and
 backtests. API integration tests exercise real routes with isolated databases.
 
-Real market-data/filing clients, SEC EDGAR, broker execution, a trained ranker,
-and Firebase/APNs notifications remain unimplemented. Outcome rows are created,
+Alpaca (bars and news), SEC EDGAR (Form 4 and 8-K) and Finnhub (earnings) are
+wired to live APIs behind the existing provider interfaces; set credentials in
+`backend/.env` and `GET /health` reports which are active. Unusual Whales
+options flow, broker execution, a trained ranker, and Firebase/APNs
+notifications remain unimplemented. Outcome rows are created,
 but later outcome-price collection is not wired. Editing or deleting saved
 profiles in Flutter is still follow-up work (the API supports deleting inactive
 profiles). See [architecture limitations](docs/ARCHITECTURE.md#audit-boundaries)

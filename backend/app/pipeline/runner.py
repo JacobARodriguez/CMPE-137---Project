@@ -31,6 +31,7 @@ from datetime import datetime, timedelta
 from app.domain import (
     Alert,
     AlertStatus,
+    Bar,
     Catalyst,
     RuleSet,
     utcnow,
@@ -125,10 +126,28 @@ class PipelineRunner:
     ) -> list[Alert]:
         # ---- Stage 1: the ONLY external I/O for this ticker this cycle -------
         since = utcnow() - self._catalyst_lookback
-        bars, fresh_catalysts = await asyncio.gather(
+        # A real provider that raises must not cost us the other half of the
+        # fan-out: bars without catalysts is still a useful cycle, and vice
+        # versa. Real clients degrade to [] themselves; this guards the rest.
+        bars_result, detect_result = await asyncio.gather(
             self._services.market_data.get_bars(ticker, self._bar_lookback),
             self._detect(ticker, since),
+            return_exceptions=True,
         )
+        bars: list[Bar] = []
+        if isinstance(bars_result, BaseException):
+            logger.warning("Market data failed for %s: %s", ticker, bars_result)
+            report.errors.append(f"{ticker} bars: {bars_result}")
+        else:
+            bars = bars_result
+        fresh_catalysts: list[Catalyst] = []
+        if isinstance(detect_result, BaseException):
+            logger.warning(
+                "Catalyst detection failed for %s: %s", ticker, detect_result
+            )
+            report.errors.append(f"{ticker} catalysts: {detect_result}")
+        else:
+            fresh_catalysts = detect_result
         report.external_fetches += 1
         report.catalysts_detected += len(fresh_catalysts)
 

@@ -21,6 +21,7 @@ from app.services._series import (
 )
 from app.services.base import (
     EarningsSurprise,
+    FilingEvent,
     InsiderTransaction,
     MaterialityScore,
     NewsItem,
@@ -154,6 +155,12 @@ class MockFilings:
                 - timedelta(hours=6),
             )
         ]
+
+    async def get_8k(self, ticker: str, since: datetime) -> list[FilingEvent]:
+        # Deliberately empty. Emitting mock 8-Ks would change catalyst and alert
+        # counts across the existing suite; the real path is covered by the
+        # SEC provider tests and by `catalyst_from_filing` unit tests instead.
+        return []
 
 
 # Keyword tables for the offline materiality heuristic. Not a model -- just a

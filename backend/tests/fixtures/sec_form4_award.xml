@@ -1,0 +1,21 @@
+<?xml version="1.0"?>
+<ownershipDocument>
+  <issuer><issuerTradingSymbol>AAPL</issuerTradingSymbol></issuer>
+  <reportingOwner><reportingOwnerId><rptOwnerName>Grantee Gregory</rptOwnerName></reportingOwnerId></reportingOwner>
+  <nonDerivativeTable>
+    <nonDerivativeTransaction>
+      <transactionCoding><transactionCode>M</transactionCode></transactionCoding>
+      <transactionAmounts>
+        <transactionShares><value>1714</value></transactionShares>
+        <transactionPricePerShare><footnoteId id="F1"/></transactionPricePerShare>
+      </transactionAmounts>
+    </nonDerivativeTransaction>
+    <nonDerivativeTransaction>
+      <transactionCoding><transactionCode>F</transactionCode></transactionCoding>
+      <transactionAmounts>
+        <transactionShares><value>883</value></transactionShares>
+        <transactionPricePerShare><value>342.00</value></transactionPricePerShare>
+      </transactionAmounts>
+    </nonDerivativeTransaction>
+  </nonDerivativeTable>
+</ownershipDocument>

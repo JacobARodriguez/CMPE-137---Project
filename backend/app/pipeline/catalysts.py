@@ -30,12 +30,14 @@ from app.domain import (
 )
 from app.services.base import (
     EarningsSurprise,
+    FilingEvent,
     InsiderTransaction,
     MaterialityScorer,
     NewsItem,
     OptionsFlowEvent,
 )
 from app.services.registry import ServiceBundle
+from app.services.sec_items import weight as item_weight
 
 logger = logging.getLogger(__name__)
 
@@ -136,6 +138,56 @@ def catalyst_from_options_flow(event: OptionsFlowEvent) -> Catalyst:
     )
 
 
+async def catalyst_from_filing(
+    filing: FilingEvent, scorer: MaterialityScorer
+) -> Catalyst | None:
+    """Tag an SEC 8-K, or drop it if the item codes score as immaterial.
+
+    Attributed to SEC_EDGAR rather than being routed through the news path:
+    the alert payload records where a catalyst came from, and labelling an
+    sec.gov document as Alpaca-sourced would be a lie the dashboard repeats.
+    """
+    assessment = await scorer.score(
+        filing.ticker, f"{filing.form} filing. {filing.summary}"
+    )
+    # Materiality comes from the item code, which is a structured fact: a 1.03
+    # is a bankruptcy regardless of how its title is worded, and a keyword
+    # heuristic over that title scores every 8-K identically. The scorer is
+    # still what supplies direction, which item codes do not carry.
+    materiality = max(item_weight(filing.items), assessment.score)
+    if materiality < MIN_MATERIALITY:
+        logger.debug(
+            "Dropping immaterial %s for %s (score %.2f)",
+            filing.form,
+            filing.ticker,
+            materiality,
+        )
+        return None
+
+    now = utcnow()
+    return Catalyst(
+        ticker=filing.ticker,
+        # The accession number is SEC's own immutable filing identifier, so it
+        # is a stronger key than any hash of the filing's contents.
+        id=event_key("sec_edgar", filing.ticker, "filing", filing.accession_no),
+        type=CatalystType.FILING_8K,
+        source=CatalystSource.SEC_EDGAR,
+        direction=assessment.direction,
+        magnitude=materiality,
+        materiality=materiality,
+        detected_at=now,
+        window_expires_at=_window_for(CatalystType.FILING_8K, now),
+        headline=f"{filing.ticker} filed an {filing.summary}",
+        payload={
+            "accession_no": filing.accession_no,
+            "items": list(filing.items),
+            "url": filing.url,
+            "rationale": assessment.rationale,
+            "filed_at": filing.filed_at.isoformat(),
+        },
+    )
+
+
 async def catalyst_from_news(
     item: NewsItem, scorer: MaterialityScorer
 ) -> Catalyst | None:
@@ -182,12 +234,13 @@ async def detect_catalysts(
     This is called once per ticker per poll and its output is shared across all
     users watching that ticker -- see `app.pipeline.runner`.
     """
-    news, flow, insiders, earnings, form4 = await asyncio.gather(
+    news, flow, insiders, earnings, form4, filings_8k = await asyncio.gather(
         services.market_data.get_news(ticker, since),
         services.options_flow.get_unusual_flow(ticker, since),
         services.options_flow.get_insider_transactions(ticker, since),
         services.fundamentals.get_earnings_surprises(ticker, since),
         services.filings.get_form4(ticker, since),
+        services.filings.get_8k(ticker, since),
         return_exceptions=True,
     )
 
@@ -200,20 +253,53 @@ async def detect_catalysts(
 
     catalysts: list[Catalyst] = []
 
-    for surprise in _ok(earnings, "fundamentals"):
-        catalysts.append(catalyst_from_earnings(surprise))
+    def _map(items: list, label: str, build) -> None:
+        """Map provider records to catalysts, one failure at a time.
 
-    for event in _ok(flow, "options_flow"):
-        catalysts.append(catalyst_from_options_flow(event))
+        The gather above guards the *fetches*; this guards the *mappings*. A
+        single malformed record would otherwise raise out of this coroutine and
+        cost the ticker its entire cycle.
+        """
+        for item in items:
+            try:
+                built = build(item)
+            except Exception:  # noqa: BLE001 - skip the record, keep the batch
+                logger.warning(
+                    "Skipped malformed %s record for %s", label, ticker, exc_info=True
+                )
+                continue
+            if built is not None:
+                catalysts.append(built)
 
-    for txn in _ok(insiders, "insider"):
-        catalysts.append(catalyst_from_insider(txn, CatalystSource.UNUSUAL_WHALES))
-
-    for txn in _ok(form4, "filings"):
-        catalysts.append(catalyst_from_insider(txn, CatalystSource.SEC_EDGAR))
+    _map(_ok(earnings, "fundamentals"), "earnings", catalyst_from_earnings)
+    _map(_ok(flow, "options_flow"), "options flow", catalyst_from_options_flow)
+    _map(
+        _ok(insiders, "insider"),
+        "insider",
+        lambda txn: catalyst_from_insider(txn, CatalystSource.UNUSUAL_WHALES),
+    )
+    _map(
+        _ok(form4, "filings"),
+        "Form 4",
+        lambda txn: catalyst_from_insider(txn, CatalystSource.SEC_EDGAR),
+    )
+    for filing in _ok(filings_8k, "filings_8k"):
+        try:
+            scored = await catalyst_from_filing(filing, services.materiality)
+        except Exception:  # noqa: BLE001
+            logger.warning("Skipped malformed 8-K record for %s", ticker, exc_info=True)
+            continue
+        if scored is not None:
+            catalysts.append(scored)
 
     for item in _ok(news, "news"):
-        scored = await catalyst_from_news(item, services.materiality)
+        try:
+            scored = await catalyst_from_news(item, services.materiality)
+        except Exception:  # noqa: BLE001
+            logger.warning(
+                "Skipped malformed news record for %s", ticker, exc_info=True
+            )
+            continue
         if scored is not None:
             catalysts.append(scored)
 

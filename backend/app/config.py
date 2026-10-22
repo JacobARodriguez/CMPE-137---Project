@@ -57,6 +57,14 @@ class Settings(BaseSettings):
     # to key off. Opt in explicitly once the real client is implemented.
     enable_real_filings: bool = False
 
+    # Provider tuning. Caching is what keeps a 60-second poll loop inside the
+    # free-tier quotas; see docs/ARCHITECTURE.md for the arithmetic.
+    alpaca_feed: str = "iex"
+    alpaca_data_delay_minutes: int = 16
+    market_data_cache_seconds: float = 55.0
+    submissions_cache_seconds: float = 900.0
+    earnings_cache_seconds: float = 1800.0
+
     # Materiality scoring
     materiality_backend: MaterialityBackend = MaterialityBackend.MOCK
     anthropic_api_key: str | None = None

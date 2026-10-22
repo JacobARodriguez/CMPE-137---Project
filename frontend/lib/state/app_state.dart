@@ -150,7 +150,39 @@ class AppState extends ChangeNotifier {
   // ------------------------------------------------------------- data ------
 
   Future<void> refreshAll() async {
-    await Future.wait([refreshAlerts(), refreshWatchlist(), refreshRuleSets()]);
+    await Future.wait([
+      refreshAlerts(),
+      refreshWatchlist(),
+      refreshRuleSets(),
+      refreshHealth(),
+    ]);
+  }
+
+  /// Which provider implementation the backend actually chose, per service.
+  ///
+  /// Empty means "not known yet" -- deliberately distinct from "mock", so the
+  /// badge can stay hidden rather than claim the data is fake.
+  Map<String, String> providerSelection = const {};
+
+  bool get hasLiveProviders =>
+      providerSelection.values.any((v) => v != 'mock' && v != 'paper_mock');
+
+  bool get hasMockProviders =>
+      providerSelection.values.any((v) => v == 'mock' || v == 'paper_mock');
+
+  Future<void> refreshHealth() async {
+    try {
+      final body = await api.health();
+      final services = body['services'];
+      providerSelection = services is Map
+          ? services.map((k, v) => MapEntry(k.toString(), v.toString()))
+          : const {};
+    } on Exception {
+      // A dead /health is not worth a banner over the alert list; an unknown
+      // data mode simply hides the badge.
+      providerSelection = const {};
+    }
+    notifyListeners();
   }
 
   Future<void> refreshAlerts() async {

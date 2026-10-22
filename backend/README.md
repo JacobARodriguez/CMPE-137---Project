@@ -22,6 +22,39 @@ With no `.env` at all the service runs on SQLite, an in-memory catalyst-window
 store, and mock data providers. `GET /health` reports which implementation is
 live for each provider, so mock-vs-real is never a guess.
 
+
+## Running against real providers
+
+With no `.env` the service stays entirely on mocks. To go live, copy
+`.env.example` to `.env` and fill in what you have -- each provider switches
+independently, so a partial configuration is fine.
+
+```
+ALPACA_API_KEY=...          # both are required before Alpaca is selected
+ALPACA_API_SECRET=...
+FINNHUB_API_KEY=...
+SEC_EDGAR_USER_AGENT=YourProject/0.1 (you@example.com)
+ENABLE_REAL_FILINGS=true    # SEC has no key, so it needs an explicit opt-in
+```
+
+`GET /health` reports what was actually selected, and flags a provider that is
+selected but refusing to serve us (for example an endpoint the key is not
+entitled to). Keys: <https://app.alpaca.markets> and <https://finnhub.io/dashboard>.
+SEC needs no key but rejects requests whose User-Agent has no contact address.
+
+### Live smoke tests
+
+`tests_live/` sits outside `testpaths`, so a bare `pytest` never collects it --
+these call real APIs and consume quota. Run them deliberately:
+
+```
+python -m pytest tests_live -m live
+```
+
+Each test skips rather than fails when its credential is missing. They assert
+shape, never values: a market moves, and an assertion on a price would fail for
+reasons unrelated to this code.
+
 ## Layout
 
 ```

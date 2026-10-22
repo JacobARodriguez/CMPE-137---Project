@@ -120,6 +120,74 @@ skip lifespan so tests cannot start the normal polling loop. Run
 `python -m pytest` in `backend/` and `flutter test` / `flutter analyze` in
 `frontend/`.
 
+
+## Real provider wiring
+
+Three of the four provider stubs are now implemented. `app/services/real.py`
+holds the clients; `app/services/http.py` owns every outbound request.
+
+| Provider | Serves | Credential | Free-tier reality |
+|---|---|---|---|
+| Alpaca | bars, news | `ALPACA_API_KEY` + `ALPACA_API_SECRET` | IEX feed, 200 calls/min, most recent 15 minutes withheld |
+| SEC EDGAR | Form 4, 8-K | none; `SEC_EDGAR_USER_AGENT` + `ENABLE_REAL_FILINGS=true` | 10 req/s fair-access ceiling |
+| Finnhub | earnings | `FINNHUB_API_KEY` | calendar endpoint is free; see the per-symbol caveat below |
+| Unusual Whales | options flow, insider | — | out of scope; stays mocked |
+
+### Why `limit` is a floor, not a cap
+
+`opening_range()` measures the first N bars of the last bar's date. For that to
+mean anything, the series has to start at the real 09:30 ET open -- and a full
+session is ~390 one-minute bars, more than the default `bar_lookback` of 200.
+So `get_bars` returns the whole regular session plus at least 30 warmup bars,
+and callers needing an exact count trim it themselves. The backtest route does
+exactly that, which is why `bars_tested` is unchanged.
+
+Alpaca bars also include extended hours. Without trimming to regular hours the
+"opening range" would be the 04:00 ET pre-market range -- a plausible-looking
+number that is simply wrong. `app/services/market_calendar.py` computes the
+session boundary arithmetically (no `zoneinfo`, which would need `tzdata` on
+Windows).
+
+### Quota arithmetic
+
+The poll loop runs every 60 seconds, 24/7, so caching is what keeps the free
+tiers viable. All TTLs are settings.
+
+| Request | TTL | Calls/day/ticker |
+|---|---|---|
+| Alpaca bars, news | 55 s | ~1,440 each |
+| SEC `company_tickers.json` | 24 h | 1 per process, shared |
+| SEC submissions | 15 min | ~96 |
+| SEC archive documents | 7 days | ~0 (immutable) |
+| Finnhub earnings calendar | 30 min | ~48, shared across every ticker |
+
+Single-flight matters as much as the TTLs: the runner gathers all tickers
+concurrently, so without it one cache expiry becomes N simultaneous requests.
+Alpaca's 200/min ceiling implies a practical limit near 80 watched tickers.
+
+### Finnhub's per-symbol caveat
+
+Measured against the live free tier: querying `/calendar/earnings` **with** a
+`symbol` returns only scheduled future rows, whose `epsActual` is always null,
+so it can never yield a surprise. The unfiltered window does carry actuals, so
+the client fetches the window once and narrows in Python. One response then
+serves every watched ticker, which is also cheaper.
+
+### Form 4 transaction codes
+
+Only `P` (open-market purchase) and `S` (open-market sale) produce catalysts.
+Real Form 4 traffic is dominated by `M` (option exercise), `F` (tax
+withholding) and `A` (grant). Treating those as insider buying or selling would
+report routine compensation mechanics as a trading signal.
+
+### 8-K materiality
+
+8-K materiality comes from the item code, not the text scorer. An item code is
+a structured fact -- 1.03 is a bankruptcy however its title is worded -- and the
+keyword heuristic scores every 8-K identically at 0.18, below the 0.25 floor,
+so every 8-K would otherwise be dropped. The scorer still supplies direction,
+which item codes do not carry.
+
 ## Audit boundaries
 
 - Catalyst IDs hash source event fields and original event timestamps, rather

@@ -84,6 +84,8 @@ def build_services(settings: Settings | None = None) -> ServiceBundle:
             feed=settings.alpaca_feed,
             delay_minutes=settings.alpaca_data_delay_minutes,
             cache_ttl=settings.market_data_cache_seconds,
+            snapshot_feed=settings.alpaca_snapshot_feed,
+            trading_url=settings.alpaca_trading_url,
         )
         selection["market_data"] = "alpaca"
 

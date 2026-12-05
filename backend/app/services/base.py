@@ -12,11 +12,23 @@ Rules of the road for this package:
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import date, datetime
 from typing import Protocol, runtime_checkable
 
 from app.domain import Bar, Direction
+from app.services.exchange_calendar import TradingDay
+
+# Exchange symbols: letters/digits plus a class separator ("BRK.B", "BF-B").
+# Anything else is rejected before it can be interpolated into a provider URL.
+_TICKER_RE = re.compile(r"^[A-Z][A-Z0-9]{0,6}(?:[.\-][A-Z0-9]{1,3})?$")
+
+
+def normalize_ticker(raw: str) -> str | None:
+    """Upper-cased ticker, or None if it cannot be a real exchange symbol."""
+    ticker = (raw or "").strip().upper()
+    return ticker if _TICKER_RE.fullmatch(ticker) else None
 
 
 class ServiceNotWired(RuntimeError):
@@ -48,6 +60,8 @@ class NewsItem:
     body: str
     published_at: datetime
     url: str | None = None
+    # Original publisher (e.g. "Reuters", "benzinga"), when the provider says.
+    source: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -75,7 +89,7 @@ class InsiderTransaction:
 
 @dataclass(frozen=True, slots=True)
 class FilingEvent:
-    """A non-Form-4 SEC filing, currently 8-K company events."""
+    """An SEC filing index entry: 8-K events, 10-K/10-Q reports, Form 4s."""
 
     ticker: str
     form: str
@@ -84,6 +98,101 @@ class FilingEvent:
     filed_at: datetime
     accession_no: str
     url: str | None = None
+    # Period the report covers (10-K/10-Q fiscal period end). Empty if SEC
+    # gives none, which is normal for 8-Ks.
+    report_date: str = ""
+    # Company name as registered with the SEC.
+    company: str = ""
+
+
+@dataclass(frozen=True, slots=True)
+class InsiderTrade:
+    """One line of a Form 4, described by what it actually is."""
+
+    code: str  # SEC transaction code (P, S, A, M, F, G, ...)
+    # "open_market_purchase" | "open_market_sale" | "compensation" |
+    # "exercise" | "tax_withholding" | "gift" | "other"
+    kind: str
+    label: str
+    shares: float | None
+    price: float | None
+    acquired: bool | None  # True acquired, False disposed, None unknown
+    derivative: bool = False
+
+    @property
+    def value_usd(self) -> float | None:
+        if self.shares is None or self.price is None:
+            return None
+        return self.shares * self.price
+
+
+@dataclass(frozen=True, slots=True)
+class Form4Detail:
+    owner: str
+    role: str
+    trades: tuple[InsiderTrade, ...]
+    summary: str
+
+
+@dataclass(frozen=True, slots=True)
+class MarketSnapshot:
+    """Latest trade/quote plus today's and yesterday's daily bars.
+
+    `realtime` and `delay_minutes` exist so no caller can mistake delayed or
+    single-venue data for the consolidated real-time tape.
+    """
+
+    ticker: str
+    price: float | None
+    bid: float | None
+    ask: float | None
+    day_open: float | None
+    day_high: float | None
+    day_low: float | None
+    day_volume: float | None
+    prev_close: float | None
+    as_of: datetime | None
+    feed: str
+    realtime: bool
+    delay_minutes: int
+    coverage: str
+    # Close of the latest daily bar (the last completed or current session).
+    day_close: float | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class SymbolMatch:
+    """A tradable symbol suggested for a typed query (ticker or company name)."""
+
+    symbol: str
+    name: str
+    exchange: str
+
+
+@dataclass(frozen=True, slots=True)
+class CompanyProfile:
+    ticker: str
+    name: str
+    exchange: str = ""
+    industry: str = ""
+    country: str = ""
+    currency: str = ""
+    ipo: str = ""
+    market_cap_millions: float | None = None
+    shares_outstanding_millions: float | None = None
+    website: str = ""
+
+
+@dataclass(frozen=True, slots=True)
+class ScheduledEarnings:
+    """A not-yet-reported earnings release: a known future catalyst date."""
+
+    ticker: str
+    report_date: date
+    hour: str  # "bmo" | "amc" | "dmh" | "" (unknown)
+    period: str
+    eps_estimate: float | None = None
+    revenue_estimate: float | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -139,7 +248,22 @@ class MarketDataService(Protocol):
 
     async def get_bars(self, ticker: str, limit: int) -> list[Bar]: ...
 
+    async def get_daily_bars(self, ticker: str, days: int) -> list[Bar]:
+        """Up to `days` daily bars, oldest first, split/dividend adjusted."""
+        ...
+
     async def get_news(self, ticker: str, since: datetime) -> list[NewsItem]: ...
+
+    async def get_snapshot(self, ticker: str) -> MarketSnapshot | None: ...
+
+    async def search_symbols(self, query: str, limit: int) -> list[SymbolMatch]: ...
+
+    async def get_trading_calendar(
+        self, start: date, end: date
+    ) -> tuple[list[TradingDay], str]:
+        """Exchange trading days in [start, end] and the source used
+        ("alpaca" or "rules")."""
+        ...
 
 
 @runtime_checkable
@@ -157,22 +281,49 @@ class OptionsFlowService(Protocol):
 
 @runtime_checkable
 class FundamentalsService(Protocol):
-    """Earnings surprises and calendar (Finnhub)."""
+    """Earnings, company news and profile (Finnhub).
+
+    Only `get_earnings_surprises` feeds the alert pipeline. Company news is
+    deliberately NOT a catalyst source: the same wire story arrives through
+    Alpaca news too, and two providers' copies would alert twice.
+    """
 
     async def get_earnings_surprises(
         self, ticker: str, since: datetime
     ) -> list[EarningsSurprise]: ...
 
+    async def get_upcoming_earnings(
+        self, ticker: str, days_ahead: int
+    ) -> list[ScheduledEarnings]: ...
+
+    async def get_company_news(
+        self, ticker: str, since: datetime
+    ) -> list[NewsItem]: ...
+
+    async def get_company_profile(self, ticker: str) -> CompanyProfile | None: ...
+
+    async def get_market_news(self, limit: int) -> list[NewsItem]:
+        """General market headlines (not tied to one company)."""
+        ...
+
 
 @runtime_checkable
 class FilingsService(Protocol):
-    """Free SEC EDGAR source for Form 4 insider filings and 8-K events."""
+    """Free SEC EDGAR source: Form 4, 8-K, 10-K and 10-Q."""
 
     async def get_form4(
         self, ticker: str, since: datetime
     ) -> list[InsiderTransaction]: ...
 
     async def get_8k(self, ticker: str, since: datetime) -> list[FilingEvent]: ...
+
+    async def get_filings(
+        self, ticker: str, since: datetime, forms: tuple[str, ...]
+    ) -> list[FilingEvent]: ...
+
+    async def get_form4_details(self, filing: FilingEvent) -> Form4Detail | None:
+        """What a Form 4 actually reports. None if the document is unavailable."""
+        ...
 
 
 @runtime_checkable

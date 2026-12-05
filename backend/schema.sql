@@ -94,3 +94,22 @@ CREATE TABLE outcomes (
     favorable        BOOLEAN,
     recorded_at      TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+-- Per-user preferences. A separate table so adding one needs no ALTER TABLE.
+CREATE TABLE user_preferences (
+    user_id                 INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    onboarding_completed_at TIMESTAMPTZ
+);
+
+-- What each outlook said per ticker, horizon and session (spots reversals).
+CREATE TABLE outlook_history (
+    id           SERIAL PRIMARY KEY,
+    ticker       VARCHAR(16) NOT NULL,
+    horizon      VARCHAR(8)  NOT NULL,
+    session_date DATE        NOT NULL,
+    direction    VARCHAR(8)  NOT NULL,
+    score        INTEGER     NOT NULL,
+    recorded_at  TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    CONSTRAINT uq_outlook_history UNIQUE (ticker, horizon, session_date)
+);
+CREATE INDEX ix_outlook_history_ticker ON outlook_history (ticker);

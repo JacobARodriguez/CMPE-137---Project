@@ -60,10 +60,21 @@ class Settings(BaseSettings):
     # Provider tuning. Caching is what keeps a 60-second poll loop inside the
     # free-tier quotas; see docs/ARCHITECTURE.md for the arithmetic.
     alpaca_feed: str = "iex"
+    # Feed for /market/{ticker}/snapshot. Free plans may use "iex" (real-time,
+    # one venue) or "delayed_sip" (all venues, 15 minutes late).
+    alpaca_snapshot_feed: str = "iex"
+    # Trading API host, used for the tradable-asset list behind ticker search.
+    # Paper by default; paper keys also work for market data.
+    alpaca_trading_url: str = "https://paper-api.alpaca.markets"
     alpaca_data_delay_minutes: int = 16
     market_data_cache_seconds: float = 55.0
     submissions_cache_seconds: float = 900.0
     earnings_cache_seconds: float = 1800.0
+
+    # Discover page: the stocks scanned (comma-separated; empty = the built-in
+    # list of 45 large, liquid US stocks) and how often the scan may rerun.
+    discover_universe: str = ""
+    discover_refresh_minutes: int = 30
 
     # Materiality scoring
     materiality_backend: MaterialityBackend = MaterialityBackend.MOCK

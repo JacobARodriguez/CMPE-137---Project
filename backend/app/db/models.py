@@ -10,10 +10,11 @@ SQLite (the zero-setup dev default).
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime
 
 from sqlalchemy import (
     Boolean,
+    Date,
     DateTime,
     Float,
     ForeignKey,
@@ -195,3 +196,43 @@ class OutcomeRow(Base):
     )
 
     alert: Mapped[AlertRow] = relationship(back_populates="outcome")
+
+class UserPreferencesRow(Base):
+    """Per-user app preferences, kept server-side so they follow the user.
+
+    A separate table rather than new columns on `users`: `init_db()` creates
+    missing tables but never alters existing ones, so this needs no migration.
+    """
+
+    __tablename__ = "user_preferences"
+
+    user_id: Mapped[int] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    # When the user finished onboarding and acknowledged the disclaimer.
+    onboarding_completed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+
+
+class OutlookHistoryRow(Base):
+    """One row per ticker, horizon and trading session: what the outlook said.
+
+    Lets the dashboard spot a signal that flipped since the previous session.
+    Outlooks are not user-specific, so neither is this table.
+    """
+
+    __tablename__ = "outlook_history"
+    __table_args__ = (
+        UniqueConstraint("ticker", "horizon", "session_date", name="uq_outlook_history"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    ticker: Mapped[str] = mapped_column(String(16), index=True)
+    horizon: Mapped[str] = mapped_column(String(8))
+    session_date: Mapped[date] = mapped_column(Date)
+    direction: Mapped[str] = mapped_column(String(8))
+    score: Mapped[int] = mapped_column(Integer)
+    recorded_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )

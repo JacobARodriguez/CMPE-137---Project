@@ -1,0 +1,221 @@
+{
+ "server_time": "2026-12-04T20:30:00Z",
+ "timezone": "America/New_York",
+ "market": "US equities",
+ "state": "regular",
+ "closed_reason": null,
+ "holiday_name": null,
+ "early_close_today": false,
+ "last_completed_session": "2026-12-03",
+ "next_open": "2026-12-07T09:30:00-05:00",
+ "next_close": "2026-12-04T16:00:00-05:00",
+ "segments": [
+  {
+   "start": "2026-12-04T20:30:00Z",
+   "end": "2026-12-04T21:00:00Z",
+   "state": "regular"
+  },
+  {
+   "start": "2026-12-04T21:00:00Z",
+   "end": "2026-12-05T01:00:00Z",
+   "state": "after_hours"
+  },
+  {
+   "start": "2026-12-05T01:00:00Z",
+   "end": "2026-12-07T09:00:00Z",
+   "state": "closed"
+  },
+  {
+   "start": "2026-12-07T09:00:00Z",
+   "end": "2026-12-07T14:30:00Z",
+   "state": "pre_market"
+  },
+  {
+   "start": "2026-12-07T14:30:00Z",
+   "end": "2026-12-07T21:00:00Z",
+   "state": "regular"
+  },
+  {
+   "start": "2026-12-07T21:00:00Z",
+   "end": "2026-12-08T01:00:00Z",
+   "state": "after_hours"
+  },
+  {
+   "start": "2026-12-08T01:00:00Z",
+   "end": "2026-12-08T09:00:00Z",
+   "state": "closed"
+  },
+  {
+   "start": "2026-12-08T09:00:00Z",
+   "end": "2026-12-08T14:30:00Z",
+   "state": "pre_market"
+  },
+  {
+   "start": "2026-12-08T14:30:00Z",
+   "end": "2026-12-08T21:00:00Z",
+   "state": "regular"
+  },
+  {
+   "start": "2026-12-08T21:00:00Z",
+   "end": "2026-12-09T01:00:00Z",
+   "state": "after_hours"
+  },
+  {
+   "start": "2026-12-09T01:00:00Z",
+   "end": "2026-12-09T09:00:00Z",
+   "state": "closed"
+  },
+  {
+   "start": "2026-12-09T09:00:00Z",
+   "end": "2026-12-09T14:30:00Z",
+   "state": "pre_market"
+  },
+  {
+   "start": "2026-12-09T14:30:00Z",
+   "end": "2026-12-09T21:00:00Z",
+   "state": "regular"
+  },
+  {
+   "start": "2026-12-09T21:00:00Z",
+   "end": "2026-12-10T01:00:00Z",
+   "state": "after_hours"
+  },
+  {
+   "start": "2026-12-10T01:00:00Z",
+   "end": "2026-12-10T09:00:00Z",
+   "state": "closed"
+  },
+  {
+   "start": "2026-12-10T09:00:00Z",
+   "end": "2026-12-10T14:30:00Z",
+   "state": "pre_market"
+  },
+  {
+   "start": "2026-12-10T14:30:00Z",
+   "end": "2026-12-10T21:00:00Z",
+   "state": "regular"
+  },
+  {
+   "start": "2026-12-10T21:00:00Z",
+   "end": "2026-12-11T01:00:00Z",
+   "state": "after_hours"
+  },
+  {
+   "start": "2026-12-11T01:00:00Z",
+   "end": "2026-12-11T09:00:00Z",
+   "state": "closed"
+  },
+  {
+   "start": "2026-12-11T09:00:00Z",
+   "end": "2026-12-11T14:30:00Z",
+   "state": "pre_market"
+  },
+  {
+   "start": "2026-12-11T14:30:00Z",
+   "end": "2026-12-11T21:00:00Z",
+   "state": "regular"
+  },
+  {
+   "start": "2026-12-11T21:00:00Z",
+   "end": "2026-12-12T01:00:00Z",
+   "state": "after_hours"
+  },
+  {
+   "start": "2026-12-12T01:00:00Z",
+   "end": "2026-12-12T20:30:00Z",
+   "state": "closed"
+  }
+ ],
+ "offsets": [
+  {
+   "start": "2026-12-04T20:30:00Z",
+   "offset_seconds": -18000,
+   "abbreviation": "EST"
+  }
+ ],
+ "trading_days": [
+  {
+   "date": "2026-11-30",
+   "open": "2026-11-30T09:30:00-05:00",
+   "close": "2026-11-30T16:00:00-05:00",
+   "extended_open": "2026-11-30T04:00:00-05:00",
+   "extended_close": "2026-11-30T20:00:00-05:00",
+   "early_close": false
+  },
+  {
+   "date": "2026-12-01",
+   "open": "2026-12-01T09:30:00-05:00",
+   "close": "2026-12-01T16:00:00-05:00",
+   "extended_open": "2026-12-01T04:00:00-05:00",
+   "extended_close": "2026-12-01T20:00:00-05:00",
+   "early_close": false
+  },
+  {
+   "date": "2026-12-02",
+   "open": "2026-12-02T09:30:00-05:00",
+   "close": "2026-12-02T16:00:00-05:00",
+   "extended_open": "2026-12-02T04:00:00-05:00",
+   "extended_close": "2026-12-02T20:00:00-05:00",
+   "early_close": false
+  },
+  {
+   "date": "2026-12-03",
+   "open": "2026-12-03T09:30:00-05:00",
+   "close": "2026-12-03T16:00:00-05:00",
+   "extended_open": "2026-12-03T04:00:00-05:00",
+   "extended_close": "2026-12-03T20:00:00-05:00",
+   "early_close": false
+  },
+  {
+   "date": "2026-12-04",
+   "open": "2026-12-04T09:30:00-05:00",
+   "close": "2026-12-04T16:00:00-05:00",
+   "extended_open": "2026-12-04T04:00:00-05:00",
+   "extended_close": "2026-12-04T20:00:00-05:00",
+   "early_close": false
+  },
+  {
+   "date": "2026-12-07",
+   "open": "2026-12-07T09:30:00-05:00",
+   "close": "2026-12-07T16:00:00-05:00",
+   "extended_open": "2026-12-07T04:00:00-05:00",
+   "extended_close": "2026-12-07T20:00:00-05:00",
+   "early_close": false
+  },
+  {
+   "date": "2026-12-08",
+   "open": "2026-12-08T09:30:00-05:00",
+   "close": "2026-12-08T16:00:00-05:00",
+   "extended_open": "2026-12-08T04:00:00-05:00",
+   "extended_close": "2026-12-08T20:00:00-05:00",
+   "early_close": false
+  },
+  {
+   "date": "2026-12-09",
+   "open": "2026-12-09T09:30:00-05:00",
+   "close": "2026-12-09T16:00:00-05:00",
+   "extended_open": "2026-12-09T04:00:00-05:00",
+   "extended_close": "2026-12-09T20:00:00-05:00",
+   "early_close": false
+  },
+  {
+   "date": "2026-12-10",
+   "open": "2026-12-10T09:30:00-05:00",
+   "close": "2026-12-10T16:00:00-05:00",
+   "extended_open": "2026-12-10T04:00:00-05:00",
+   "extended_close": "2026-12-10T20:00:00-05:00",
+   "early_close": false
+  },
+  {
+   "date": "2026-12-11",
+   "open": "2026-12-11T09:30:00-05:00",
+   "close": "2026-12-11T16:00:00-05:00",
+   "extended_open": "2026-12-11T04:00:00-05:00",
+   "extended_close": "2026-12-11T20:00:00-05:00",
+   "early_close": false
+  }
+ ],
+ "closures": [],
+ "valid_until": "2026-12-12T20:30:00Z",
+ "source": "rules"
+}

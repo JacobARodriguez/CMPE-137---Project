@@ -12,6 +12,9 @@ import 'package:flutter/foundation.dart';
 import '../core/alert_socket.dart';
 import '../core/api_client.dart';
 import '../models/alert.dart';
+import '../models/dashboard.dart';
+import '../models/outlook.dart';
+import 'market_clock.dart';
 
 /// Dashboard filter state. Mirrors `AlertFilters` in the backend schemas.
 class AlertFilters {
@@ -62,6 +65,67 @@ class AlertFilters {
   }
 }
 
+/// One watchlist ticker's outlook as the dashboard sees it: loading, loaded,
+/// or failed (keeping the last good data so a failed refresh does not blank
+/// the card).
+class OutlookEntry {
+  const OutlookEntry({this.data, this.loading = false, this.error});
+
+  final TickerOutlook? data;
+  final bool loading;
+  final String? error;
+}
+
+/// Dashboard sort orders. The default never ranks a strong but historically
+/// unreliable signal as the best opportunity.
+enum OutlookSort {
+  recommended('Recommended', 'Alerts first, then well-supported signals'),
+  direction('Directional score', 'Most bullish first, most bearish last'),
+  strength('Signal strength', 'Strongest signal first, either direction'),
+  reliability('Historical reliability', 'Best historical support first'),
+  dailyMove('Daily move', 'Biggest price move first'),
+  developments('Recent developments', 'Most to look at first'),
+  alphabetical('A to Z', 'By ticker');
+
+  const OutlookSort(this.label, this.description);
+  final String label;
+  final String description;
+}
+
+/// Dashboard view options. `horizon` picks which horizon the direction filter
+/// and the "strongest" sort read.
+class DashboardFilters {
+  const DashboardFilters({
+    this.horizon = 'day',
+    this.direction,
+    this.alertsOnly = false,
+    this.sort = OutlookSort.recommended,
+  });
+
+  final String horizon;
+  final Lean? direction;
+  final bool alertsOnly;
+  final OutlookSort sort;
+
+  /// Whether any filter hides tickers. Sorting and horizon only reorder.
+  bool get hidesTickers => direction != null || alertsOnly;
+
+  DashboardFilters copyWith({
+    String? horizon,
+    Lean? direction,
+    bool clearDirection = false,
+    bool? alertsOnly,
+    OutlookSort? sort,
+  }) {
+    return DashboardFilters(
+      horizon: horizon ?? this.horizon,
+      direction: clearDirection ? null : (direction ?? this.direction),
+      alertsOnly: alertsOnly ?? this.alertsOnly,
+      sort: sort ?? this.sort,
+    );
+  }
+}
+
 class AppState extends ChangeNotifier {
   AppState({required this.api, required this.socket}) {
     api.onUnauthorized = _expireSession;
@@ -75,6 +139,14 @@ class AppState extends ChangeNotifier {
   final ApiClient api;
   final AlertSocket socket;
 
+  /// The single app-wide market clock. The app shell starts and stops it.
+  late final MarketClock clock = MarketClock(fetch: api.fetchMarketSession);
+
+  /// When market data last loaded successfully, and the latest failure (if
+  /// the most recent attempt failed). Shown in the header's data status.
+  DateTime? lastDataUpdate;
+  String? dataError;
+
   late final StreamSubscription<Alert> _socketSub;
   late final StreamSubscription<SocketStatus> _statusSub;
 
@@ -87,6 +159,19 @@ class AppState extends ChangeNotifier {
   List<WatchlistItem> watchlist = [];
   List<RuleSet> ruleSets = [];
   AlertFilters filters = const AlertFilters();
+
+  /// Outlook per watchlist ticker. Only tickers on the watchlist have entries.
+  Map<String, OutlookEntry> outlooks = {};
+  DashboardFilters dashboardFilters = const DashboardFilters();
+
+  /// Market overview, briefing and needs-attention items for the dashboard.
+  DashboardSummary? summary;
+  bool summaryLoading = false;
+  String? summaryError;
+
+  /// Whether this user has finished onboarding. Null until known, so the
+  /// guide is never shown on a guess.
+  bool? onboardingCompleted;
 
   /// Alerts that arrived over the socket since the last manual refresh, so the
   /// UI can badge them as new.
@@ -108,6 +193,13 @@ class AppState extends ChangeNotifier {
     watchlist = [];
     ruleSets = [];
     filters = const AlertFilters();
+    outlooks = {};
+    summary = null;
+    summaryError = null;
+    lastDataUpdate = null;
+    dataError = null;
+    dashboardFilters = const DashboardFilters();
+    onboardingCompleted = null;
     unseenAlertIds.clear();
   }
 
@@ -155,7 +247,171 @@ class AppState extends ChangeNotifier {
       refreshWatchlist(),
       refreshRuleSets(),
       refreshHealth(),
+      loadPreferences(),
     ]);
+    // Not awaited: outlooks can take several seconds on a cold backend cache,
+    // and each card fills in as its own request returns. The summary reuses
+    // the same server-side cache, so it adds no provider calls.
+    unawaited(refreshOutlooks());
+    unawaited(refreshSummary());
+  }
+
+  /// Dashboard refresh: alerts, every watchlist ticker's outlook, and the
+  /// summary (overview, briefing, attention).
+  Future<void> refreshDashboard() async {
+    await Future.wait([refreshAlerts(), refreshOutlooks(), refreshSummary()]);
+  }
+
+  Future<void> refreshSummary() async {
+    final version = _sessionVersion;
+    summaryLoading = true;
+    notifyListeners();
+    try {
+      final loaded = await api.fetchDashboardSummary();
+      if (version != _sessionVersion) return;
+      summary = loaded;
+      summaryError = null;
+      lastDataUpdate = DateTime.now();
+    } on ApiException catch (e) {
+      if (version == _sessionVersion) summaryError = e.message;
+    } on Exception {
+      if (version == _sessionVersion) {
+        summaryError = 'Could not load the market summary.';
+      }
+    } finally {
+      if (version == _sessionVersion) {
+        summaryLoading = false;
+        notifyListeners();
+      }
+    }
+  }
+
+  // ----------------------------------------------------------- outlook -----
+
+  Future<void> refreshOutlooks() async {
+    final tickers = watchlist.map((w) => w.ticker).toSet();
+    outlooks = {
+      for (final e in outlooks.entries)
+        if (tickers.contains(e.key)) e.key: e.value,
+    };
+    await Future.wait(tickers.map(loadOutlook));
+  }
+
+  Future<void> loadOutlook(String ticker) async {
+    final version = _sessionVersion;
+    outlooks = {
+      ...outlooks,
+      ticker: OutlookEntry(data: outlooks[ticker]?.data, loading: true),
+    };
+    notifyListeners();
+    String? error;
+    TickerOutlook? data;
+    try {
+      data = await api.fetchOutlook(ticker);
+    } on ApiException catch (e) {
+      error = e.message;
+    } on Exception {
+      error = 'Could not reach the server.';
+    }
+    // Dropped if the session ended or the ticker was removed meanwhile.
+    if (version != _sessionVersion ||
+        !watchlist.any((w) => w.ticker == ticker)) {
+      return;
+    }
+    outlooks = {
+      ...outlooks,
+      ticker: OutlookEntry(
+        data: data ?? outlooks[ticker]?.data,
+        error: data == null ? error : null,
+      ),
+    };
+    if (data != null) {
+      lastDataUpdate = DateTime.now();
+      dataError = null;
+    } else {
+      dataError = 'Last data refresh failed';
+    }
+    notifyListeners();
+  }
+
+  void updateDashboardFilters(DashboardFilters next) {
+    dashboardFilters = next;
+    notifyListeners();
+  }
+
+  void clearDashboardFilters() => updateDashboardFilters(
+    DashboardFilters(
+      horizon: dashboardFilters.horizon,
+      sort: dashboardFilters.sort,
+    ),
+  );
+
+  /// Watchlist tickers to show, filtered and ordered per [dashboardFilters].
+  ///
+  /// Tickers still loading are kept unless a filter needs their data. Tickers
+  /// with a recent confirmed alert sort first under "strongest".
+  List<String> get dashboardTickers {
+    final f = dashboardFilters;
+    final tickers = <String>[];
+    for (final item in watchlist) {
+      final data = outlooks[item.ticker]?.data;
+      if (f.hidesTickers && data == null) continue;
+      if (f.direction != null &&
+          data?.horizon(f.horizon)?.direction != f.direction) {
+        continue;
+      }
+      if (f.alertsOnly && data?.latestAlert == null) continue;
+      tickers.add(item.ticker);
+    }
+    HorizonOutlook? h(String t) => outlooks[t]?.data?.horizon(f.horizon);
+    int alert(String t) => outlooks[t]?.data?.latestAlert != null ? 1 : 0;
+    int strength(String t) => (h(t)?.score ?? 0).abs();
+    int assessment(String t) => switch (h(t)?.assessment) {
+      'supported' => 3,
+      'unconfirmed' => 2,
+      'mixed' => 1,
+      _ => 0, // conflicting or insufficient never lead
+    };
+    num key(String t) => switch (f.sort) {
+      OutlookSort.recommended =>
+        alert(t) * 10000 + assessment(t) * 1000 + strength(t),
+      OutlookSort.direction => h(t)?.score ?? 0,
+      OutlookSort.strength => strength(t),
+      OutlookSort.reliability =>
+        (h(t)?.reliability.rank ?? 0) * 1000 + strength(t),
+      OutlookSort.dailyMove => (outlooks[t]?.data?.changePct ?? 0).abs(),
+      OutlookSort.developments => summary?.developmentsFor(t) ?? 0,
+      OutlookSort.alphabetical => 0,
+    };
+    tickers.sort((a, b) {
+      final byKey = key(b).compareTo(key(a));
+      return byKey != 0 ? byKey : a.compareTo(b);
+    });
+    return tickers;
+  }
+
+  // -------------------------------------------------------- onboarding -----
+
+  Future<void> loadPreferences() async {
+    final version = _sessionVersion;
+    try {
+      final completed = await api.fetchOnboardingCompleted();
+      if (version == _sessionVersion) onboardingCompleted = completed;
+    } on Exception {
+      // Unknown stays unknown: better to skip the guide once than to nag.
+      if (version == _sessionVersion) onboardingCompleted = null;
+    }
+    notifyListeners();
+  }
+
+  Future<void> completeOnboarding() async {
+    onboardingCompleted = true;
+    notifyListeners();
+    try {
+      await api.setOnboardingCompleted(true);
+    } on Exception {
+      // Saved locally for this session; the server copy retries next time.
+    }
   }
 
   /// Which provider implementation the backend actually chose, per service.
@@ -200,6 +456,7 @@ class AppState extends ChangeNotifier {
       );
       if (version != _sessionVersion) return;
       alerts = loaded;
+      lastDataUpdate = DateTime.now();
       unseenAlertIds.clear();
       errorMessage = null;
     } on ApiException catch (e) {
@@ -251,10 +508,23 @@ class AppState extends ChangeNotifier {
       watchlist = [...watchlist, item]
         ..sort((a, b) => a.ticker.compareTo(b.ticker));
       errorMessage = null;
+      unawaited(loadOutlook(item.ticker));
+      unawaited(refreshSummary());
     } on ApiException catch (e) {
       if (!e.isUnauthorized || isAuthenticated) errorMessage = e.message;
     }
     notifyListeners();
+  }
+
+  /// Suggestions for the watchlist field. Never throws: a failed lookup just
+  /// means no suggestions, and the user can still add a ticker by hand.
+  Future<List<SymbolMatch>> searchSymbols(String query) async {
+    if (query.trim().isEmpty) return const [];
+    try {
+      return await api.searchSymbols(query.trim());
+    } on Exception {
+      return const [];
+    }
   }
 
   Future<void> removeTicker(String ticker) async {
@@ -263,6 +533,19 @@ class AppState extends ChangeNotifier {
       await api.removeTicker(ticker);
       if (version != _sessionVersion) return;
       watchlist = watchlist.where((w) => w.ticker != ticker).toList();
+      // Its card and alerts leave the dashboard with it.
+      outlooks = {...outlooks}..remove(ticker);
+      alerts = alerts.where((a) => a.ticker != ticker).toList();
+      final s = summary;
+      if (s != null) {
+        summary = DashboardSummary(
+          generatedAt: s.generatedAt,
+          marketOpen: s.marketOpen,
+          briefing: s.briefing,
+          attention: s.attention.where((a) => a.ticker != ticker).toList(),
+          overview: s.overview,
+        );
+      }
     } on ApiException catch (e) {
       if (!e.isUnauthorized || isAuthenticated) errorMessage = e.message;
     }
@@ -343,9 +626,13 @@ class AppState extends ChangeNotifier {
 
   void _onPushedAlert(Alert alert) {
     if (!isAuthenticated) return;
+    // Only watchlist tickers are shown, matching the backend's /alerts rule.
+    if (!watchlist.any((w) => w.ticker == alert.ticker)) return;
     // Drop a push that the current filters would hide, so the list stays
     // consistent with what the user asked to see.
     if (!_matchesFilters(alert)) return;
+    // The ticker's card shows its latest alert; refresh it.
+    unawaited(loadOutlook(alert.ticker));
 
     alerts = [alert, ...alerts.where((a) => a.id != alert.id)];
     if (filters.sortBy == 'confidence') {
@@ -376,6 +663,7 @@ class AppState extends ChangeNotifier {
   @override
   void dispose() {
     api.onUnauthorized = null;
+    clock.dispose();
     _socketSub.cancel();
     _statusSub.cancel();
     socket.dispose();

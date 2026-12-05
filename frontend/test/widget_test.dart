@@ -8,6 +8,7 @@ import 'package:confluence/models/alert.dart';
 import 'package:confluence/screens/dashboard_screen.dart';
 import 'package:confluence/state/app_state.dart';
 import 'package:confluence/widgets/alert_card.dart';
+import 'package:confluence/widgets/market_session_widget.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -41,14 +42,16 @@ void main() {
       tester,
     ) async {
       await tester.pumpWidget(
-        MaterialApp(home: Scaffold(body: AlertCard(alert: _alert()))),
+        MaterialApp(
+          home: Scaffold(body: AlertCard(alert: _alert())),
+        ),
       );
 
       expect(find.text('AAPL'), findsOneWidget);
       expect(find.text('Bullish'), findsOneWidget);
       expect(find.text('87%'), findsOneWidget);
       expect(find.text('Earnings'), findsOneWidget);
-      expect(find.text('ORB'), findsOneWidget);
+      expect(find.text('Early breakout'), findsOneWidget);
       expect(find.text('Volume spike'), findsOneWidget);
     });
 
@@ -67,7 +70,9 @@ void main() {
     testWidgets('direction is never conveyed by colour alone', (tester) async {
       // Accessibility: an arrow icon and a text label must accompany the hue.
       await tester.pumpWidget(
-        MaterialApp(home: Scaffold(body: AlertCard(alert: _alert()))),
+        MaterialApp(
+          home: Scaffold(body: AlertCard(alert: _alert())),
+        ),
       );
       expect(find.byIcon(Icons.trending_up), findsOneWidget);
       expect(find.text('Bullish'), findsOneWidget);
@@ -136,16 +141,18 @@ void main() {
   });
 
   group('DashboardScreen', () {
-    testWidgets('renders an empty state with no alerts', (tester) async {
+    testWidgets('renders an empty state with no watchlist', (tester) async {
       final state = _state();
       addTearDown(state.dispose);
 
       await tester.pumpWidget(
-        MaterialApp(home: Scaffold(body: DashboardScreen(state: state))),
+        MaterialApp(
+          home: Scaffold(body: DashboardScreen(state: state)),
+        ),
       );
       await tester.pump();
 
-      expect(find.text('Watching for confluence'), findsOneWidget);
+      expect(find.text('Your watchlist is empty'), findsOneWidget);
     });
   });
 
@@ -155,7 +162,9 @@ void main() {
       addTearDown(state.dispose);
 
       await tester.pumpWidget(
-        MaterialApp(home: Scaffold(body: DashboardScreen(state: state))),
+        MaterialApp(
+          home: Scaffold(body: DataStatusChip(state: state)),
+        ),
       );
       await tester.pump();
 
@@ -198,7 +207,9 @@ void main() {
       state.providerSelection = const {'market_data': 'mock'};
 
       await tester.pumpWidget(
-        MaterialApp(home: Scaffold(body: DashboardScreen(state: state))),
+        MaterialApp(
+          home: Scaffold(body: DataStatusChip(state: state)),
+        ),
       );
       await tester.pump();
 

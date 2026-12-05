@@ -129,7 +129,7 @@ class _RuleSetEditorState extends State<RuleSetEditor> {
     );
   }
 
-  Widget _rule(RuleType type, String title, List<Widget> fields) => Card(
+  Widget _rule(RuleType type, List<Widget> fields) => Card(
     child: Padding(
       padding: const EdgeInsets.all(12),
       child: Column(
@@ -137,7 +137,8 @@ class _RuleSetEditorState extends State<RuleSetEditor> {
           SwitchListTile(
             key: ValueKey(type.wire),
             contentPadding: EdgeInsets.zero,
-            title: Text(title),
+            title: Text(type.label),
+            subtitle: Text(type.description),
             value: _enabled[type]!,
             onChanged: (value) => setState(() => _enabled[type] = value),
           ),
@@ -193,7 +194,7 @@ class _RuleSetEditorState extends State<RuleSetEditor> {
                         onSelectionChanged: (values) =>
                             setState(() => _combinator = values.first),
                       ),
-                      _rule(RuleType.orb, 'Opening Range Breakout', [
+                      _rule(RuleType.orb, [
                         _number('minutes', 'Opening-range minutes'),
                         _number(
                           'threshold_pct',
@@ -201,15 +202,15 @@ class _RuleSetEditorState extends State<RuleSetEditor> {
                           decimal: true,
                         ),
                       ]),
-                      _rule(RuleType.emaCross, 'EMA cross', [
+                      _rule(RuleType.emaCross, [
                         _number('fast', 'Fast period'),
                         _number('slow', 'Slow period'),
                       ]),
-                      _rule(RuleType.volumeSpike, 'Volume spike', [
+                      _rule(RuleType.volumeSpike, [
                         _number('volume_lookback', 'Volume lookback period'),
                         _number('multiple', 'Volume multiple', decimal: true),
                       ]),
-                      _rule(RuleType.vwapReclaim, 'VWAP reclaim', [
+                      _rule(RuleType.vwapReclaim, [
                         _number('vwap_lookback', 'VWAP lookback period'),
                       ]),
                       SwitchListTile(

@@ -11,6 +11,10 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 
 import '../models/alert.dart';
+import '../models/dashboard.dart';
+import '../models/market_session.dart';
+import '../models/news.dart';
+import '../models/outlook.dart';
 
 class ApiException implements Exception {
   ApiException(this.statusCode, this.message);
@@ -172,6 +176,19 @@ class ApiClient {
     _decode(await _http.delete(_uri('/watchlist/$ticker'), headers: _headers));
   }
 
+  /// Ticker suggestions for [query], matched by ticker prefix or company name.
+  Future<List<SymbolMatch>> searchSymbols(String query, {int limit = 8}) async {
+    final body = _decode(
+      await _http.get(
+        _uri('/market/search', {'q': query, 'limit': limit}),
+        headers: _headers,
+      ),
+    );
+    return (body as List)
+        .map((e) => SymbolMatch.fromJson(e as Map<String, dynamic>))
+        .toList();
+  }
+
   // ------------------------------------------------------------- rule sets --
 
   Future<List<RuleSet>> fetchRuleSets() async {
@@ -234,6 +251,117 @@ class ApiClient {
       ),
     );
     return body as Map<String, dynamic>;
+  }
+
+  // --------------------------------------------------------------- outlook --
+
+  /// Next day / week / month read for one ticker (works with the market closed).
+  Future<TickerOutlook> fetchOutlook(String ticker) async {
+    final body = _decode(
+      await _http.get(
+        _uri('/outlook/${Uri.encodeComponent(ticker)}'),
+        headers: _headers,
+      ),
+    );
+    return TickerOutlook.fromJson(body as Map<String, dynamic>);
+  }
+
+  /// Recent SEC filings for a ticker (insider trades, 8-K events, reports).
+  Future<List<Filing>> fetchFilings(String ticker, {int days = 120}) async {
+    final body = _decode(
+      await _http.get(
+        _uri('/market/${Uri.encodeComponent(ticker)}/filings', {'days': days}),
+        headers: _headers,
+      ),
+    );
+    return (body as List)
+        .map((e) => Filing.fromJson(e as Map<String, dynamic>))
+        .toList();
+  }
+
+  Future<List<MarketIndicator>> fetchOverview() async {
+    final body = _decode(
+      await _http.get(_uri('/market/overview'), headers: _headers),
+    );
+    return [
+      for (final i in body as List)
+        MarketIndicator.fromJson(i as Map<String, dynamic>),
+    ];
+  }
+
+  /// Overview, deterministic briefing and needs-attention items.
+  Future<DashboardSummary> fetchDashboardSummary() async {
+    final body = _decode(
+      await _http.get(_uri('/dashboard/summary'), headers: _headers),
+    );
+    return DashboardSummary.fromJson(body as Map<String, dynamic>);
+  }
+
+  /// "For you" (watchlist) or market news, de-duplicated server-side.
+  Future<NewsFeed> fetchNews({
+    String scope = 'watchlist',
+    String? ticker,
+    String? sentiment,
+    String? source,
+    int days = 7,
+  }) async {
+    final body = _decode(
+      await _http.get(
+        _uri('/news', {
+          'scope': scope,
+          'days': days,
+          if (ticker != null) 'ticker': ticker,
+          if (sentiment != null) 'sentiment': sentiment,
+          if (source != null) 'source': source,
+        }),
+        headers: _headers,
+      ),
+    );
+    return NewsFeed.fromJson(body as Map<String, dynamic>);
+  }
+
+  /// Recent SEC filings for the watchlist, with Form 4 details.
+  Future<FilingFeed> fetchFilingFeed({String? ticker, int days = 30}) async {
+    final body = _decode(
+      await _http.get(
+        _uri('/filings', {'days': days, if (ticker != null) 'ticker': ticker}),
+        headers: _headers,
+      ),
+    );
+    return FilingFeed.fromJson(body as Map<String, dynamic>);
+  }
+
+  /// Latest Discover scan (and whether a newer one is running).
+  Future<DiscoverResult> fetchDiscover() async {
+    final body = _decode(await _http.get(_uri('/discover'), headers: _headers));
+    return DiscoverResult.fromJson(body as Map<String, dynamic>);
+  }
+
+  /// US market session timeline (America/New_York) for the shared clock.
+  Future<MarketSessionData> fetchMarketSession() async {
+    final body = _decode(
+      await _http.get(_uri('/market/session'), headers: _headers),
+    );
+    return MarketSessionData.fromJson(body as Map<String, dynamic>);
+  }
+
+  // ----------------------------------------------------------- preferences --
+
+  Future<bool> fetchOnboardingCompleted() async {
+    final body = _decode(
+      await _http.get(_uri('/auth/me/preferences'), headers: _headers),
+    );
+    return (body as Map<String, dynamic>)['onboarding_completed'] == true;
+  }
+
+  Future<void> setOnboardingCompleted(bool completed) async {
+    _decode(
+      await _http.put(
+        _uri('/auth/me/preferences'),
+        headers: _headers,
+        body: jsonEncode({'onboarding_completed': completed}),
+      ),
+    );
   }
 
   // ---------------------------------------------------------------- system --

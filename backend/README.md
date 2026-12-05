@@ -42,6 +42,42 @@ selected but refusing to serve us (for example an endpoint the key is not
 entitled to). Keys: <https://app.alpaca.markets> and <https://finnhub.io/dashboard>.
 SEC needs no key but rejects requests whose User-Agent has no contact address.
 
+### Per-ticker data endpoints
+
+Read-only, authenticated (`Authorization: Bearer <token>`), and served through
+the same provider services as the poll loop, so they fall back to mocks with
+no keys. Every response names its `provider`.
+
+| Route | Source | Notes |
+|---|---|---|
+| `GET /market/search?q=micron` | Alpaca asset list | ticker autocomplete by ticker prefix or company name; the list is fetched once a day and searched in memory (`ALPACA_TRADING_URL`) |
+| `GET /market/{ticker}/snapshot` | Alpaca | latest trade/quote + daily bar; `realtime`, `delay_minutes`, `coverage` say what the feed is |
+| `GET /market/{ticker}/bars?limit=200` | Alpaca | historical 1-minute bars; `delay_minutes` is the free-tier embargo |
+| `GET /market/{ticker}/news?hours=72` | Alpaca + Finnhub | merged, duplicate headlines removed |
+| `GET /market/{ticker}/profile` | Finnhub | 404 for an unknown symbol |
+| `GET /market/{ticker}/earnings?days=30` | Finnhub | scheduled, not-yet-reported releases |
+| `GET /market/{ticker}/filings?forms=10-K&forms=10-Q&days=365` | SEC EDGAR | `4`, `8-K`, `10-K`, `10-Q` (and `/A`); `{ticker}` may be a CIK |
+
+`ALPACA_SNAPSHOT_FEED` picks the snapshot feed: `iex` (free, real-time, IEX
+venue only) or `delayed_sip` (free, all venues, 15 minutes late).
+
+### Outlook (dashboard cards)
+
+`GET /outlook/{ticker}` returns a Bullish / Bearish / Neutral read for the next
+day, week and month, computed in `app/pipeline/outlook.py`. It works with the
+market closed (it reads the last completed session). Each horizon's score
+(-100..100) is the sum of named factors, each with a plain-English explanation:
+chart factors from daily bars, plus news tone, recent earnings, insider trades
+and the session's average traded price. The track record shows how often
+similar past chart setups moved the predicted way on that ticker, compared with
+a typical day. It is computed only from data available on each past day.
+Options flow is excluded because its provider is still a mock. This is an
+educational estimate, not a forecast; the API includes a disclaimer.
+
+`GET/PUT /auth/me/preferences` stores whether the user has finished onboarding
+(table `user_preferences`, created automatically). `GET /alerts` now returns
+only tickers currently on the user's watchlist.
+
 ### Live smoke tests
 
 `tests_live/` sits outside `testpaths`, so a bare `pytest` never collects it --
@@ -156,10 +192,9 @@ See [audit boundaries](../docs/ARCHITECTURE.md#audit-boundaries) for retention,
 old-data, and multi-worker limitations. No schema migration or new environment
 variable is introduced by this work.
 
-**Not built — `app/services/real.py` raises `ServiceNotWired`.** Real provider
-clients are the next milestone. Each stub records the endpoint and auth shape it
-needs. They were deliberately not written blind: untested network code that
-looks finished is worse than a stub that says what it is.
+**Real providers:** Alpaca, SEC EDGAR and Finnhub are implemented in
+`app/services/real.py` (see "Running against real providers" above). Unusual
+Whales is still a stub that raises `ServiceNotWired`; leave its key unset.
 
 Also deliberately absent: broker execution (`PaperExecutionService` records
 intent and contacts nothing), and the trained ranking model (`ModelRanker`

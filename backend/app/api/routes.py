@@ -9,10 +9,22 @@ from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_user
+from app.api.dashboard import dashboard_router
+from app.api.discover import discover_router
+from app.api.market import market_router
+from app.api.news import news_router
+from app.api.outlook import outlook_router
 from app.config import Settings, get_settings
-from app.db.models import AlertRow, RuleRow, RuleSetRow, User, WatchlistItem
+from app.db.models import (
+    AlertRow,
+    RuleRow,
+    RuleSetRow,
+    User,
+    UserPreferencesRow,
+    WatchlistItem,
+)
 from app.db.session import get_session
-from app.domain import CatalystType, Direction
+from app.domain import CatalystType, Direction, utcnow
 from app.pipeline.backtest import run_backtest
 from app.repository import rule_set_to_domain
 from app.schemas import (
@@ -20,6 +32,8 @@ from app.schemas import (
     BacktestRequest,
     BacktestResponse,
     LoginRequest,
+    PreferencesResponse,
+    PreferencesUpdate,
     RegisterRequest,
     RuleSetCreate,
     RuleSetResponse,
@@ -93,6 +107,32 @@ async def login(
 @auth_router.get("/me", response_model=UserResponse)
 async def me(user: User = Depends(get_current_user)) -> UserResponse:
     return UserResponse(id=user.id, email=user.email, created_at=user.created_at)
+
+
+@auth_router.get("/me/preferences", response_model=PreferencesResponse)
+async def get_preferences(
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+) -> PreferencesResponse:
+    row = await session.get(UserPreferencesRow, user.id)
+    return PreferencesResponse(
+        onboarding_completed=row is not None and row.onboarding_completed_at is not None
+    )
+
+
+@auth_router.put("/me/preferences", response_model=PreferencesResponse)
+async def update_preferences(
+    body: PreferencesUpdate,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+) -> PreferencesResponse:
+    row = await session.get(UserPreferencesRow, user.id)
+    if row is None:
+        row = UserPreferencesRow(user_id=user.id)
+        session.add(row)
+    row.onboarding_completed_at = utcnow() if body.onboarding_completed else None
+    await session.commit()
+    return PreferencesResponse(onboarding_completed=body.onboarding_completed)
 
 
 # ------------------------------------------------------------- watchlist -----
@@ -281,8 +321,17 @@ async def list_alerts(
     sort_by: str = Query(default="confidence", pattern="^(confidence|recency)$"),
     limit: int = Query(default=100, ge=1, le=500),
 ) -> list[AlertResponse]:
-    """The dashboard's main query. Filters mirror the Flutter filter bar."""
-    stmt = select(AlertRow).where(AlertRow.user_id == user.id)
+    """The dashboard's main query. Filters mirror the Flutter filter bar.
+
+    Only tickers currently on the user's watchlist are returned: removing a
+    ticker hides its alerts, and re-adding it brings them back.
+    """
+    stmt = select(AlertRow).where(
+        AlertRow.user_id == user.id,
+        AlertRow.ticker.in_(
+            select(WatchlistItem.ticker).where(WatchlistItem.user_id == user.id)
+        ),
+    )
 
     if tickers:
         stmt = stmt.where(AlertRow.ticker.in_([t.strip().upper() for t in tickers]))
@@ -369,3 +418,8 @@ router.include_router(watchlist_router)
 router.include_router(rules_router)
 router.include_router(alerts_router)
 router.include_router(backtest_router)
+router.include_router(market_router)
+router.include_router(outlook_router)
+router.include_router(dashboard_router)
+router.include_router(news_router)
+router.include_router(discover_router)

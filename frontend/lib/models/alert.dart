@@ -9,20 +9,43 @@ enum Direction { bullish, bearish }
 enum AlertStatus { pending, confirmed, expired }
 
 enum CatalystType {
-  earningsSurprise('earnings_surprise', 'Earnings'),
-  insiderBuy('insider_buy', 'Insider buy'),
-  insiderSell('insider_sell', 'Insider sell'),
-  optionsFlow('options_flow', 'Options flow'),
-  filing8k('filing_8k', '8-K filing'),
-  news('news', 'News');
+  earningsSurprise(
+    'earnings_surprise',
+    'Earnings',
+    'The company reported profits that beat or missed what analysts expected.',
+  ),
+  insiderBuy(
+    'insider_buy',
+    'Insider buy',
+    'An executive or director bought shares with their own money.',
+  ),
+  insiderSell(
+    'insider_sell',
+    'Insider sell',
+    'An executive or director sold shares. This is common for personal reasons.',
+  ),
+  optionsFlow(
+    'options_flow',
+    'Options flow',
+    'Unusually large bets in the options market on where the price will go.',
+  ),
+  filing8k(
+    'filing_8k',
+    'Company event',
+    'An 8-K filing: the company reported a major event to the SEC.',
+  ),
+  news('news', 'News', 'A news story that may move the price.');
 
-  const CatalystType(this.wire, this.label);
+  const CatalystType(this.wire, this.label, this.description);
 
   /// The value used on the wire; matches the backend enum.
   final String wire;
 
   /// Human-readable label for chips and filters.
   final String label;
+
+  /// One-sentence plain-English explanation, shown as a tooltip.
+  final String description;
 
   static CatalystType fromWire(String value) => CatalystType.values.firstWhere(
     (t) => t.wire == value,
@@ -31,22 +54,46 @@ enum CatalystType {
 }
 
 enum RuleType {
-  orb('orb', 'ORB'),
-  emaCross('ema_cross', 'EMA cross'),
-  volumeSpike('volume_spike', 'Volume spike'),
-  vwapReclaim('vwap_reclaim', 'VWAP');
+  orb(
+    'orb',
+    'Early breakout',
+    'Opening-range breakout: the price broke above or below its range from '
+        'the first minutes of trading.',
+  ),
+  emaCross(
+    'ema_cross',
+    'Trend shift',
+    'EMA cross: a short-term average price crossed a longer-term one, a sign '
+        'the trend may be turning.',
+  ),
+  volumeSpike(
+    'volume_spike',
+    'Volume spike',
+    'Far more shares traded than usual, showing strong interest in the move.',
+  ),
+  vwapReclaim(
+    'vwap_reclaim',
+    'Average-price reclaim',
+    "VWAP reclaim: the price moved back above (or below) the day's average "
+        'traded price.',
+  );
 
-  const RuleType(this.wire, this.label);
+  const RuleType(this.wire, this.label, this.description);
 
   final String wire;
   final String label;
 
-  static String labelFor(String wire) => RuleType.values
-      .firstWhere(
-        (r) => r.wire == wire,
-        orElse: () => RuleType.orb,
-      )
-      .label;
+  /// One-sentence plain-English explanation, shown as a tooltip.
+  final String description;
+
+  static RuleType _of(String wire) => RuleType.values.firstWhere(
+    (r) => r.wire == wire,
+    orElse: () => RuleType.orb,
+  );
+
+  static String labelFor(String wire) => _of(wire).label;
+
+  static String descriptionFor(String wire) => _of(wire).description;
 }
 
 /// One confirmed signal -- a dashboard card.
@@ -123,6 +170,25 @@ class WatchlistItem {
     id: json['id'] as int,
     ticker: json['ticker'] as String,
     sector: json['sector'] as String?,
+  );
+}
+
+/// A ticker suggestion from `GET /market/search` (matched by ticker or name).
+class SymbolMatch {
+  const SymbolMatch({
+    required this.symbol,
+    required this.name,
+    required this.exchange,
+  });
+
+  final String symbol;
+  final String name;
+  final String exchange;
+
+  factory SymbolMatch.fromJson(Map<String, dynamic> json) => SymbolMatch(
+    symbol: json['symbol'] as String,
+    name: json['name'] as String? ?? '',
+    exchange: json['exchange'] as String? ?? '',
   );
 }
 

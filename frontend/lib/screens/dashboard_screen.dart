@@ -1,25 +1,45 @@
-/// The dashboard: a responsive grid of confirmed-alert cards.
+/// The dashboard: market overview, daily briefing, needs-attention items, and
+/// one card per watchlist ticker. Only watchlist tickers appear.
 library;
 
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
 
-import '../core/alert_socket.dart';
-import '../models/alert.dart';
+import '../core/links.dart';
+import '../models/dashboard.dart';
+import '../models/outlook.dart';
 import '../state/app_state.dart';
-import '../widgets/alert_card.dart';
-import '../widgets/filter_bar.dart';
+import '../widgets/outlook_card.dart';
+import 'onboarding.dart';
+import 'ticker_detail_screen.dart';
+
+const _horizonLabels = {
+  'day': 'Next day',
+  'week': 'Next week',
+  'month': 'Next month',
+};
+
+void openStock(BuildContext context, AppState state, String ticker) {
+  Navigator.of(context).push(
+    MaterialPageRoute<void>(
+      builder: (_) => TickerDetailScreen(state: state, ticker: ticker),
+    ),
+  );
+}
 
 class DashboardScreen extends StatelessWidget {
-  const DashboardScreen({super.key, required this.state});
+  const DashboardScreen({super.key, required this.state, this.onOpenWatchlist});
 
   final AppState state;
 
-  /// Card columns by width. Desktop is the primary target, so wide layouts get
-  /// real use out of the space rather than one stretched column.
+  /// Switches to the Watchlist tab (from the empty state).
+  final VoidCallback? onOpenWatchlist;
+
+  /// Card columns by width.
   int _columnsFor(double width) {
-    if (width >= 1600) return 4;
-    if (width >= 1150) return 3;
-    if (width >= 760) return 2;
+    if (width >= 1500) return 4;
+    if (width >= 1100) return 3;
+    if (width >= 720) return 2;
     return 1;
   }
 
@@ -28,80 +48,70 @@ class DashboardScreen extends StatelessWidget {
     return ListenableBuilder(
       listenable: state,
       builder: (context, _) {
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            _Header(state: state),
-            const Divider(height: 1),
-            Expanded(
-              child: RefreshIndicator(
-                onRefresh: state.refreshAlerts,
-                child: CustomScrollView(
-                  slivers: [
-                    SliverPadding(
-                      padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
-                      sliver: SliverToBoxAdapter(
-                        child: FilterBar(
-                          filters: state.filters,
-                          watchlist: state.watchlist,
-                          onChanged: state.updateFilters,
-                          onClear: state.clearFilters,
+        final tickers = state.dashboardTickers;
+        return RefreshIndicator(
+          onRefresh: state.refreshDashboard,
+          child: CustomScrollView(
+            slivers: [
+              SliverToBoxAdapter(child: _Header(state: state)),
+              if (state.errorMessage != null)
+                SliverToBoxAdapter(
+                  child: _ErrorBanner(message: state.errorMessage!),
+                ),
+              SliverToBoxAdapter(child: _MarketOverview(state: state)),
+              if (state.watchlist.isNotEmpty)
+                SliverToBoxAdapter(child: _BriefingAndAttention(state: state)),
+              if (state.watchlist.isNotEmpty)
+                SliverToBoxAdapter(child: _WatchlistToolbar(state: state)),
+              if (state.watchlist.isEmpty)
+                SliverFillRemaining(
+                  hasScrollBody: false,
+                  child: _EmptyWatchlist(onOpenWatchlist: onOpenWatchlist),
+                )
+              else if (tickers.isEmpty)
+                SliverFillRemaining(
+                  hasScrollBody: false,
+                  child: _NoMatches(onClear: state.clearDashboardFilters),
+                )
+              else
+                SliverPadding(
+                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+                  sliver: SliverLayoutBuilder(
+                    builder: (context, constraints) => SliverGrid(
+                      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                        crossAxisCount: _columnsFor(
+                          constraints.crossAxisExtent,
                         ),
+                        mainAxisSpacing: 12,
+                        crossAxisSpacing: 12,
+                        mainAxisExtent: 340,
                       ),
+                      delegate: SliverChildBuilderDelegate((context, index) {
+                        final ticker = tickers[index];
+                        return OutlookCard(
+                          ticker: ticker,
+                          entry: state.outlooks[ticker],
+                          focusHorizon: state.dashboardFilters.horizon,
+                          onOpen: () => openStock(context, state, ticker),
+                          onRetry: () => state.loadOutlook(ticker),
+                        );
+                      }, childCount: tickers.length),
                     ),
-                    if (state.errorMessage != null)
-                      SliverToBoxAdapter(
-                        child: _ErrorBanner(message: state.errorMessage!),
-                      ),
-                    if (state.isLoading && state.alerts.isEmpty)
-                      const SliverFillRemaining(
-                        hasScrollBody: false,
-                        child: Center(child: CircularProgressIndicator()),
-                      )
-                    else if (state.alerts.isEmpty)
-                      SliverFillRemaining(
-                        hasScrollBody: false,
-                        child: _EmptyState(hasFilters: state.filters.isActive),
-                      )
-                    else
-                      SliverPadding(
-                        padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
-                        // SliverLayoutBuilder, not LayoutBuilder: inside a
-                        // sliver we need SliverConstraints to read the real
-                        // cross-axis width.
-                        sliver: SliverLayoutBuilder(
-                          builder: (context, constraints) {
-                            return SliverGrid(
-                              gridDelegate:
-                                  SliverGridDelegateWithFixedCrossAxisCount(
-                                    crossAxisCount: _columnsFor(
-                                      constraints.crossAxisExtent,
-                                    ),
-                                    mainAxisSpacing: 12,
-                                    crossAxisSpacing: 12,
-                                    mainAxisExtent: 260,
-                                  ),
-                              delegate: SliverChildBuilderDelegate((
-                                context,
-                                index,
-                              ) {
-                                final alert = state.alerts[index];
-                                return AlertCard(
-                                  alert: alert,
-                                  isNew: state.unseenAlertIds.contains(
-                                    alert.id,
-                                  ),
-                                );
-                              }, childCount: state.alerts.length),
-                            );
-                          },
-                        ),
-                      ),
-                  ],
+                  ),
+                ),
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 20),
+                  child: Text(
+                    disclaimerText,
+                    style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    ),
+                  ),
                 ),
               ),
-            ),
-          ],
+            ],
+          ),
         );
       },
     );
@@ -116,42 +126,43 @@ class _Header extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final confirmed = state.alerts
-        .where((a) => a.status == AlertStatus.confirmed)
-        .length;
-
+    final count = state.watchlist.length;
+    final loading =
+        state.summaryLoading || state.outlooks.values.any((e) => e.loading);
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
+      padding: const EdgeInsets.fromLTRB(16, 16, 8, 4),
       child: Row(
         children: [
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'Confirmed alerts',
-                style: theme.textTheme.headlineSmall?.copyWith(
-                  fontWeight: FontWeight.w700,
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Dashboard',
+                  style: theme.textTheme.headlineSmall?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
-              ),
-              const SizedBox(height: 2),
-              Text(
-                '$confirmed signal${confirmed == 1 ? '' : 's'} '
-                'across ${state.watchlist.length} watched ticker'
-                '${state.watchlist.length == 1 ? '' : 's'}',
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
+                Text(
+                  '$count stock${count == 1 ? '' : 's'} on your watchlist',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
-          const Spacer(),
-          _DataModeBadge(selection: state.providerSelection),
-          const SizedBox(width: 12),
-          _SocketIndicator(status: state.socketStatus),
-          const SizedBox(width: 12),
+          if (loading)
+            const Padding(
+              padding: EdgeInsets.only(right: 8),
+              child: SizedBox.square(
+                dimension: 16,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              ),
+            ),
           IconButton(
             tooltip: 'Refresh',
-            onPressed: state.isLoading ? null : state.refreshAlerts,
+            onPressed: loading ? null : state.refreshDashboard,
             icon: const Icon(Icons.refresh),
           ),
         ],
@@ -160,83 +171,563 @@ class _Header extends StatelessWidget {
   }
 }
 
-/// Live-connection indicator. Traders need to know at a glance whether the
-/// feed is actually live -- a silent dashboard and a dead socket look identical
-/// otherwise.
-class _SocketIndicator extends StatelessWidget {
-  const _SocketIndicator({required this.status});
+class _MarketOverview extends StatelessWidget {
+  const _MarketOverview({required this.state});
 
-  final SocketStatus status;
+  final AppState state;
 
   @override
   Widget build(BuildContext context) {
-    final (color, label) = switch (status) {
-      SocketStatus.connected => (Colors.green, 'Live'),
-      SocketStatus.connecting => (Colors.amber, 'Connecting'),
-      SocketStatus.disconnected => (Colors.grey, 'Offline'),
-    };
-    return Tooltip(
-      message: 'Realtime alert feed: $label',
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Container(
-            width: 8,
-            height: 8,
-            decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+    final items = state.summary?.overview ?? const <MarketIndicator>[];
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final columns = constraints.maxWidth >= 900
+              ? 4
+              : constraints.maxWidth >= 480
+              ? 2
+              : 1;
+          final width = (constraints.maxWidth - 10 * (columns - 1)) / columns;
+          if (items.isEmpty) {
+            return Text(
+              state.summaryError ??
+                  (state.summaryLoading
+                      ? 'Loading market overview...'
+                      : 'Market overview unavailable.'),
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            );
+          }
+          return Wrap(
+            spacing: 10,
+            runSpacing: 10,
+            children: [
+              for (final i in items)
+                SizedBox(
+                  width: width,
+                  child: _IndicatorCard(item: i),
+                ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+}
+
+class _IndicatorCard extends StatelessWidget {
+  const _IndicatorCard({required this.item});
+
+  final MarketIndicator item;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final muted = theme.colorScheme.onSurfaceVariant;
+    final small = theme.textTheme.labelSmall?.copyWith(color: muted);
+    return Card(
+      key: ValueKey('indicator-${item.key}'),
+      margin: EdgeInsets.zero,
+      child: Tooltip(
+        message: item.proxy ?? item.name,
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      item.name,
+                      style: theme.textTheme.labelLarge?.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                  Text('via ${item.symbol}', style: small),
+                ],
+              ),
+              const SizedBox(height: 4),
+              if (item.available)
+                Row(
+                  children: [
+                    Text(
+                      '\$${item.value!.toStringAsFixed(2)}',
+                      style: theme.textTheme.titleMedium?.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    if (item.changePct != null)
+                      PriceChange(changePct: item.changePct!),
+                  ],
+                )
+              else
+                Text('Not available', style: theme.textTheme.titleSmall),
+              Text(
+                '${item.basis == 'unavailable' ? '' : '${item.basis[0].toUpperCase()}${item.basis.substring(1)} · '}'
+                '${item.dataLabel}',
+                style: small,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+              if (item.key == 'volatility')
+                Text(
+                  'VIX futures fund, not the VIX index',
+                  style: small,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+            ],
           ),
-          const SizedBox(width: 6),
-          Text(label, style: Theme.of(context).textTheme.labelSmall),
+        ),
+      ),
+    );
+  }
+}
+
+class _BriefingAndAttention extends StatelessWidget {
+  const _BriefingAndAttention({required this.state});
+
+  final AppState state;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final briefing = _BriefingCard(state: state);
+          final attention = _AttentionCard(state: state);
+          if (constraints.maxWidth < 900) {
+            return Column(
+              children: [briefing, const SizedBox(height: 10), attention],
+            );
+          }
+          return IntrinsicHeight(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Expanded(child: briefing),
+                const SizedBox(width: 10),
+                Expanded(child: attention),
+              ],
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
+
+class _BriefingCard extends StatelessWidget {
+  const _BriefingCard({required this.state});
+
+  final AppState state;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final muted = theme.colorScheme.onSurfaceVariant;
+    final summary = state.summary;
+    return Card(
+      key: const Key('briefing'),
+      margin: EdgeInsets.zero,
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(
+                  Icons.article_outlined,
+                  size: 18,
+                  color: theme.colorScheme.primary,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'YOUR MARKET BRIEFING',
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.labelMedium?.copyWith(
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: 0.6,
+                    ),
+                  ),
+                ),
+                if (summary != null)
+                  Text(
+                    DateFormat('h:mm a').format(summary.generatedAt.toLocal()),
+                    style: theme.textTheme.labelSmall?.copyWith(color: muted),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            if (summary == null)
+              Text(
+                state.summaryError ?? 'Preparing your briefing...',
+                style: theme.textTheme.bodySmall?.copyWith(color: muted),
+              )
+            else
+              for (final s in summary.briefing)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 5),
+                  child: Text(
+                    s,
+                    style: theme.textTheme.bodySmall?.copyWith(height: 1.4),
+                  ),
+                ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _AttentionCard extends StatefulWidget {
+  const _AttentionCard({required this.state});
+
+  final AppState state;
+
+  @override
+  State<_AttentionCard> createState() => _AttentionCardState();
+}
+
+class _AttentionCardState extends State<_AttentionCard> {
+  bool _all = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final muted = theme.colorScheme.onSurfaceVariant;
+    final items = widget.state.summary?.attention ?? const <AttentionItem>[];
+    final shown = _all ? items : items.take(5).toList();
+    return Card(
+      key: const Key('needs-attention'),
+      margin: EdgeInsets.zero,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(14, 14, 14, 6),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                const Icon(Icons.priority_high, size: 18, color: warningColor),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    'NEEDS ATTENTION',
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.labelMedium?.copyWith(
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: 0.6,
+                    ),
+                  ),
+                ),
+                if (items.isNotEmpty)
+                  Text('${items.length}', style: theme.textTheme.labelMedium),
+              ],
+            ),
+            const SizedBox(height: 4),
+            if (widget.state.summary == null)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 8),
+                child: Text(
+                  widget.state.summaryError ?? 'Checking your watchlist...',
+                  style: theme.textTheme.bodySmall?.copyWith(color: muted),
+                ),
+              )
+            else if (items.isEmpty)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 8),
+                child: Text(
+                  'Nothing needs your attention right now.',
+                  style: theme.textTheme.bodySmall?.copyWith(color: muted),
+                ),
+              ),
+            for (final item in shown)
+              _AttentionTile(state: widget.state, item: item),
+            if (items.length > 5)
+              TextButton(
+                onPressed: () => setState(() => _all = !_all),
+                child: Text(_all ? 'Show fewer' : 'Show all ${items.length}'),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _AttentionTile extends StatelessWidget {
+  const _AttentionTile({required this.state, required this.item});
+
+  final AppState state;
+  final AttentionItem item;
+
+  IconData get _icon => switch (item.kind) {
+    'price_move' => Icons.swap_vert,
+    'unusual_volume' => Icons.bar_chart,
+    'reversal' => Icons.u_turn_left,
+    'conflict' => Icons.warning_amber_rounded,
+    'news' => Icons.newspaper,
+    'filing' => Icons.description_outlined,
+    'earnings' => Icons.event,
+    _ => Icons.error_outline,
+  };
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final severity = switch (item.severity) {
+      3 => ('High', theme.colorScheme.error),
+      2 => ('Medium', warningColor),
+      _ => ('Low', theme.colorScheme.onSurfaceVariant),
+    };
+    final external = item.linkKind != 'stock' && item.url != null;
+    return InkWell(
+      key: ValueKey('attention-${item.id}'),
+      borderRadius: BorderRadius.circular(8),
+      onTap: () => external
+          ? openLink(context, item.url!)
+          : openStock(context, state, item.ticker),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 6),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Icon(_icon, size: 18, color: severity.$2),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    item.title,
+                    style: theme.textTheme.bodySmall?.copyWith(
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  Text(
+                    item.detail,
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 6),
+            Text(
+              severity.$1,
+              style: theme.textTheme.labelSmall?.copyWith(color: severity.$2),
+            ),
+            Icon(
+              external ? Icons.open_in_new : Icons.chevron_right,
+              size: 16,
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _WatchlistToolbar extends StatelessWidget {
+  const _WatchlistToolbar({required this.state});
+
+  final AppState state;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final f = state.dashboardFilters;
+    final parts = <String>[
+      _horizonLabels[f.horizon]!,
+      if (f.direction != null) '${f.direction!.label} only',
+      if (f.alertsOnly) 'with alerts only',
+    ];
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 0),
+      child: Wrap(
+        spacing: 10,
+        runSpacing: 8,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          Text(
+            'Your watchlist',
+            style: theme.textTheme.titleMedium?.copyWith(
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+          PopupMenuButton<OutlookSort>(
+            key: const Key('dashboard-sort'),
+            tooltip: 'Sort the watchlist',
+            initialValue: f.sort,
+            onSelected: (s) =>
+                state.updateDashboardFilters(f.copyWith(sort: s)),
+            itemBuilder: (context) => [
+              for (final s in OutlookSort.values)
+                PopupMenuItem(
+                  value: s,
+                  key: Key('sort-${s.name}'),
+                  child: ListTile(
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    leading: Icon(
+                      s == f.sort
+                          ? Icons.radio_button_checked
+                          : Icons.radio_button_off,
+                      size: 18,
+                    ),
+                    title: Text(s.label),
+                    subtitle: Text(s.description),
+                  ),
+                ),
+            ],
+            child: Chip(
+              avatar: const Icon(Icons.sort, size: 16),
+              label: Text('Sorted by: ${f.sort.label}'),
+            ),
+          ),
+          OutlinedButton.icon(
+            key: const Key('dashboard-filters'),
+            onPressed: () => _showFilters(context, state),
+            icon: const Icon(Icons.tune, size: 18),
+            label: Text(f.hidesTickers ? 'Filters (on)' : 'Filters'),
+          ),
+          Text(
+            parts.join(' · '),
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+          if (f.hidesTickers)
+            TextButton(
+              onPressed: state.clearDashboardFilters,
+              child: const Text('Clear'),
+            ),
         ],
       ),
     );
   }
 }
 
-/// Mock-vs-live data indicator.
-///
-/// The backend can run entirely on deterministic fake data, and a dashboard
-/// full of synthetic alerts is indistinguishable from a real one. Mock data
-/// must never be mistaken for the market.
-class _DataModeBadge extends StatelessWidget {
-  const _DataModeBadge({required this.selection});
-
-  final Map<String, String> selection;
-
-  @override
-  Widget build(BuildContext context) {
-    // Unknown is not the same as mock: say nothing rather than mislabel.
-    if (selection.isEmpty) return const SizedBox.shrink();
-
-    final theme = Theme.of(context);
-    final live = selection.values.where((v) => v != 'mock' && v != 'paper_mock');
-    final mocked = selection.values.where((v) => v == 'mock' || v == 'paper_mock');
-
-    final (IconData icon, String label, Color color) = live.isEmpty
-        ? (Icons.science_outlined, 'Mock data', theme.colorScheme.onSurfaceVariant)
-        : mocked.isEmpty
-            ? (Icons.cloud_done_outlined, 'Live data', theme.colorScheme.primary)
-            : (Icons.cloud_queue, 'Live data (partial)', theme.colorScheme.tertiary);
-
-    final detail = (selection.entries.toList()
-          ..sort((a, b) => a.key.compareTo(b.key)))
-        .map((e) => '${e.key}: ${e.value}')
-        .join(' · ');
-
-    return Tooltip(
-      message: 'Data sources — $detail',
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          // Icon and text together: this app never conveys state by colour
-          // alone, which the widget tests assert for alert direction too.
-          Icon(icon, size: 14, color: color),
-          const SizedBox(width: 6),
-          Text(label, style: theme.textTheme.labelSmall?.copyWith(color: color)),
-        ],
-      ),
-    );
-  }
+Future<void> _showFilters(BuildContext context, AppState state) {
+  var draft = state.dashboardFilters;
+  return showModalBottomSheet<void>(
+    context: context,
+    showDragHandle: true,
+    // Lets the sheet grow past the default half-height on small screens.
+    isScrollControlled: true,
+    constraints: BoxConstraints(
+      maxHeight: MediaQuery.sizeOf(context).height * 0.85,
+    ),
+    builder: (context) => StatefulBuilder(
+      builder: (context, setSheet) {
+        final theme = Theme.of(context);
+        Widget label(String text) => Padding(
+          padding: const EdgeInsets.only(top: 14, bottom: 6),
+          child: Text(text, style: theme.textTheme.labelLarge),
+        );
+        return SafeArea(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Flexible(
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('Filters', style: theme.textTheme.titleLarge),
+                      label('Time frame'),
+                      SegmentedButton<String>(
+                        segments: [
+                          for (final e in _horizonLabels.entries)
+                            ButtonSegment(value: e.key, label: Text(e.value)),
+                        ],
+                        selected: {draft.horizon},
+                        onSelectionChanged: (v) => setSheet(
+                          () => draft = draft.copyWith(horizon: v.first),
+                        ),
+                      ),
+                      label('Show'),
+                      Wrap(
+                        spacing: 8,
+                        children: [
+                          ChoiceChip(
+                            label: const Text('All'),
+                            selected: draft.direction == null,
+                            onSelected: (_) => setSheet(
+                              () =>
+                                  draft = draft.copyWith(clearDirection: true),
+                            ),
+                          ),
+                          for (final lean in Lean.values)
+                            ChoiceChip(
+                              key: Key('filter-${lean.name}'),
+                              avatar: Icon(leanIcon(lean), size: 16),
+                              label: Text(lean.label),
+                              selected: draft.direction == lean,
+                              onSelected: (_) => setSheet(
+                                () => draft = draft.copyWith(direction: lean),
+                              ),
+                            ),
+                        ],
+                      ),
+                      SwitchListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: const Text(
+                          'Only stocks with a recent confirmed alert',
+                        ),
+                        value: draft.alertsOnly,
+                        onChanged: (v) => setSheet(
+                          () => draft = draft.copyWith(alertsOnly: v),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              // Fixed footer: Apply stays visible however small the screen.
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 8, 20, 16),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.end,
+                  children: [
+                    TextButton(
+                      onPressed: () => setSheet(
+                        () => draft = DashboardFilters(sort: draft.sort),
+                      ),
+                      child: const Text('Reset'),
+                    ),
+                    const SizedBox(width: 8),
+                    FilledButton(
+                      key: const Key('filters-apply'),
+                      onPressed: () {
+                        state.updateDashboardFilters(draft);
+                        Navigator.of(context).pop();
+                      },
+                      child: const Text('Apply'),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    ),
+  );
 }
 
 class _ErrorBanner extends StatelessWidget {
@@ -266,10 +757,10 @@ class _ErrorBanner extends StatelessWidget {
   }
 }
 
-class _EmptyState extends StatelessWidget {
-  const _EmptyState({required this.hasFilters});
+class _EmptyWatchlist extends StatelessWidget {
+  const _EmptyWatchlist({this.onOpenWatchlist});
 
-  final bool hasFilters;
+  final VoidCallback? onOpenWatchlist;
 
   @override
   Widget build(BuildContext context) {
@@ -281,28 +772,64 @@ class _EmptyState extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             Icon(
-              hasFilters ? Icons.filter_alt_off : Icons.radar,
+              Icons.playlist_add,
               size: 44,
               color: theme.colorScheme.onSurfaceVariant,
             ),
             const SizedBox(height: 12),
-            Text(
-              hasFilters ? 'No alerts match these filters' : 'Watching for confluence',
-              style: theme.textTheme.titleMedium,
-            ),
+            Text('Your watchlist is empty', style: theme.textTheme.titleMedium),
             const SizedBox(height: 6),
             Text(
-              hasFilters
-                  ? 'Try lowering the minimum confidence or clearing a filter.'
-                  : 'An alert fires when a catalyst and one of your technical '
-                        'rules line up inside the confirmation window.',
+              'Add a stock by ticker or company name, and its outlook for the '
+              'next day, week and month will appear here.',
               textAlign: TextAlign.center,
               style: theme.textTheme.bodySmall?.copyWith(
                 color: theme.colorScheme.onSurfaceVariant,
               ),
             ),
+            if (onOpenWatchlist != null) ...[
+              const SizedBox(height: 14),
+              FilledButton.icon(
+                onPressed: onOpenWatchlist,
+                icon: const Icon(Icons.add),
+                label: const Text('Add stocks'),
+              ),
+            ],
           ],
         ),
+      ),
+    );
+  }
+}
+
+class _NoMatches extends StatelessWidget {
+  const _NoMatches({required this.onClear});
+
+  final VoidCallback onClear;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Center(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(
+            Icons.filter_alt_off,
+            size: 40,
+            color: theme.colorScheme.onSurfaceVariant,
+          ),
+          const SizedBox(height: 10),
+          Text(
+            'No stocks match these filters',
+            style: theme.textTheme.titleMedium,
+          ),
+          const SizedBox(height: 10),
+          OutlinedButton(
+            onPressed: onClear,
+            child: const Text('Clear filters'),
+          ),
+        ],
       ),
     );
   }

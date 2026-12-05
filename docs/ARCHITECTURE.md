@@ -128,9 +128,15 @@ holds the clients; `app/services/http.py` owns every outbound request.
 
 | Provider | Serves | Credential | Free-tier reality |
 |---|---|---|---|
-| Alpaca | bars, news | `ALPACA_API_KEY` + `ALPACA_API_SECRET` | IEX feed, 200 calls/min, most recent 15 minutes withheld |
-| SEC EDGAR | Form 4, 8-K | none; `SEC_EDGAR_USER_AGENT` + `ENABLE_REAL_FILINGS=true` | 10 req/s fair-access ceiling |
-| Finnhub | earnings | `FINNHUB_API_KEY` | calendar endpoint is free; see the per-symbol caveat below |
+| Alpaca | bars, news, snapshot | `ALPACA_API_KEY` + `ALPACA_API_SECRET` | IEX feed, 200 calls/min, most recent 15 minutes withheld from history |
+| SEC EDGAR | Form 4, 8-K, 10-K, 10-Q | none; `SEC_EDGAR_USER_AGENT` + `ENABLE_REAL_FILINGS=true` | 10 req/s fair-access ceiling |
+| Finnhub | earnings, company news, profile | `FINNHUB_API_KEY` | 60 calls/min; see the per-symbol caveat below |
+
+Only bars, Alpaca news, earnings surprises, Form 4 and 8-K feed the alert
+pipeline. Snapshots, Finnhub news, profiles, scheduled earnings and 10-K/10-Q
+are served on demand by `GET /market/{ticker}/...` (`app/api/market.py`).
+Finnhub news is kept out of the pipeline because the same wire story also
+arrives through Alpaca, and the two copies would alert twice.
 | Unusual Whales | options flow, insider | — | out of scope; stays mocked |
 
 ### Why `limit` is a floor, not a cap

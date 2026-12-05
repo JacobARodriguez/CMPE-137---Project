@@ -25,6 +25,9 @@ aiosqlite>=0.20               # offline/dev driver; no Postgres needed
 # --- Catalyst-window state / cache ------------------------------------------
 redis>=5.2                    # optional at runtime; in-memory fallback if unset
 
+# --- Time zones --------------------------------------------------------------
+tzdata>=2024.1                # IANA zones for zoneinfo; Windows has no system copy
+
 # --- Auth --------------------------------------------------------------------
 PyJWT>=2.10
 # Password hashing uses stdlib PBKDF2 (app/security.py) -- no passlib/bcrypt.

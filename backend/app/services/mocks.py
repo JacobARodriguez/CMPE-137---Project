@@ -9,33 +9,104 @@ of the synthetic series and why it is built the way it is.
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 
 from app.domain import Bar, Direction
 from app.services._series import (
     generate_bars,
+    generate_daily_bars,
     mock_direction,
 )
 from app.services._series import (
     seed_of as _seed,
 )
 from app.services.base import (
+    CompanyProfile,
     EarningsSurprise,
     FilingEvent,
     InsiderTransaction,
+    MarketSnapshot,
     MaterialityScore,
     NewsItem,
     OptionsFlowEvent,
     OrderReceipt,
     OrderRequest,
+    ScheduledEarnings,
+    SymbolMatch,
+)
+from app.services.exchange_calendar import TradingDay, rule_trading_days
+from app.services.symbol_search import rank_symbols
+
+
+def _midnight_utc() -> datetime:
+    return datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
+
+
+# Offline symbol universe for ticker search. Real names, so mock-mode search
+# behaves like the real thing for the tickers people try first.
+_MOCK_SYMBOLS = tuple(
+    SymbolMatch(symbol, name, exchange)
+    for symbol, name, exchange in (
+        ("AAPL", "Apple Inc.", "NASDAQ"),
+        ("AMD", "Advanced Micro Devices, Inc.", "NASDAQ"),
+        ("AMZN", "Amazon.com, Inc.", "NASDAQ"),
+        ("BRK.B", "Berkshire Hathaway Inc. Class B", "NYSE"),
+        ("GOOGL", "Alphabet Inc. Class A", "NASDAQ"),
+        ("JPM", "JPMorgan Chase & Co.", "NYSE"),
+        ("META", "Meta Platforms, Inc. Class A", "NASDAQ"),
+        ("MSFT", "Microsoft Corporation", "NASDAQ"),
+        ("MU", "Micron Technology, Inc.", "NASDAQ"),
+        ("NFLX", "Netflix, Inc.", "NASDAQ"),
+        ("NVDA", "NVIDIA Corporation", "NASDAQ"),
+        ("QQQ", "Invesco QQQ Trust, Series 1", "NASDAQ"),
+        ("SPY", "SPDR S&P 500 ETF Trust", "ARCA"),
+        ("TSLA", "Tesla, Inc.", "NASDAQ"),
+        ("XOM", "Exxon Mobil Corporation", "NYSE"),
+    )
 )
 
 
 class MockMarketData:
     """Stands in for Alpaca."""
 
+    async def search_symbols(self, query: str, limit: int) -> list[SymbolMatch]:
+        return rank_symbols(_MOCK_SYMBOLS, query, limit)
+
+    async def get_trading_calendar(
+        self, start: date, end: date
+    ) -> tuple[list[TradingDay], str]:
+        # The published NYSE rules are real data, not synthetic, so mock mode
+        # still shows the true exchange schedule.
+        return rule_trading_days(start, end), "rules"
+
+    bars_delay_minutes = 0
+
     async def get_bars(self, ticker: str, limit: int) -> list[Bar]:
         return generate_bars(ticker, limit)
+
+    async def get_daily_bars(self, ticker: str, days: int) -> list[Bar]:
+        return generate_daily_bars(ticker, days)
+
+    async def get_snapshot(self, ticker: str) -> MarketSnapshot | None:
+        bars = generate_bars(ticker, 60)
+        last, first = bars[-1], bars[0]
+        return MarketSnapshot(
+            ticker=ticker,
+            price=last.close,
+            bid=round(last.close - 0.01, 2),
+            ask=round(last.close + 0.01, 2),
+            day_open=first.open,
+            day_high=max(b.high for b in bars),
+            day_low=min(b.low for b in bars),
+            day_volume=sum(b.volume for b in bars),
+            prev_close=first.open,
+            day_close=last.close,
+            as_of=last.ts,
+            feed="mock",
+            realtime=False,
+            delay_minutes=0,
+            coverage="Synthetic data; no provider configured",
+        )
 
     async def get_news(self, ticker: str, since: datetime) -> list[NewsItem]:
         seed = _seed(ticker)
@@ -135,6 +206,61 @@ class MockFundamentals:
             )
         ]
 
+    async def get_upcoming_earnings(
+        self, ticker: str, days_ahead: int
+    ) -> list[ScheduledEarnings]:
+        offset = _seed(ticker) % 45
+        if offset > days_ahead:
+            return []
+        return [
+            ScheduledEarnings(
+                ticker=ticker,
+                report_date=(_midnight_utc() + timedelta(days=offset)).date(),
+                hour="amc",
+                period="Q4",
+                eps_estimate=round(1.00 + (_seed(ticker) % 50) / 100.0, 2),
+            )
+        ]
+
+    async def get_company_news(self, ticker: str, since: datetime) -> list[NewsItem]:
+        return [
+            NewsItem(
+                ticker=ticker,
+                headline=f"{ticker} featured in sector roundup",
+                body="Synthetic company news from the offline mock provider.",
+                published_at=_midnight_utc() - timedelta(minutes=30),
+                url=f"https://example.invalid/company-news/{ticker.lower()}",
+            )
+        ]
+
+    async def get_market_news(self, limit: int) -> list[NewsItem]:
+        headlines = [
+            "Stocks drift as investors await inflation data (simulated)",
+            "Treasury yields edge higher ahead of Fed remarks (simulated)",
+            "Oil prices steady after weekly inventory report (simulated)",
+        ]
+        return [
+            NewsItem(
+                ticker="",
+                headline=h,
+                body="Synthetic market news from the offline mock provider.",
+                published_at=_midnight_utc() - timedelta(hours=i + 1),
+                url=f"https://example.invalid/market-news/{i}",
+                source="Mock wire",
+            )
+            for i, h in enumerate(headlines[: max(limit, 0)])
+        ]
+
+    async def get_company_profile(self, ticker: str) -> CompanyProfile | None:
+        return CompanyProfile(
+            ticker=ticker,
+            name=f"{ticker} Mock Corp.",
+            exchange="MOCK EXCHANGE",
+            industry="Technology",
+            country="US",
+            currency="USD",
+        )
+
 
 class MockFilings:
     """Stands in for SEC EDGAR Form 4."""
@@ -161,6 +287,39 @@ class MockFilings:
         # counts across the existing suite; the real path is covered by the
         # SEC provider tests and by `catalyst_from_filing` unit tests instead.
         return []
+
+    async def get_form4_details(self, filing: FilingEvent):
+        # Mock mode lists no Form 4 filings, so there is nothing to describe;
+        # transaction details are never invented.
+        return None
+
+    async def get_filings(
+        self, ticker: str, since: datetime, forms: tuple[str, ...]
+    ) -> list[FilingEvent]:
+        # Periodic reports only; 8-K stays empty for the reason above. Not used
+        # by the pipeline, so this cannot shift alert counts.
+        candidates = [
+            ("10-Q", "10-Q quarterly report (mock)", 20),
+            ("10-K", "10-K annual report (mock)", 110),
+        ]
+        wanted = {f.upper() for f in forms}
+        events = []
+        for index, (form, summary, age_days) in enumerate(candidates):
+            filed_at = _midnight_utc() - timedelta(days=age_days)
+            if form not in wanted or filed_at < since:
+                continue
+            events.append(
+                FilingEvent(
+                    ticker=ticker,
+                    form=form,
+                    items=(),
+                    summary=summary,
+                    filed_at=filed_at,
+                    accession_no=f"0000000000-00-{_seed(ticker) % 1000:03d}{index:03d}",
+                    url=f"https://example.invalid/filings/{ticker.lower()}/{form}",
+                )
+            )
+        return events
 
 
 # Keyword tables for the offline materiality heuristic. Not a model -- just a

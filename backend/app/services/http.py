@@ -136,8 +136,11 @@ class ProviderHttp:
         params: dict[str, Any] | None = None,
         headers: dict[str, str] | None = None,
         ttl: float = 0.0,
+        max_bytes: int = MAX_RESPONSE_BYTES,
     ) -> Any:
-        return await self._cached(url, params, ttl, lambda r: r.json(), headers=headers)
+        return await self._cached(
+            url, params, ttl, lambda r: r.json(), headers=headers, max_bytes=max_bytes
+        )
 
     async def get_text(
         self,
@@ -176,6 +179,7 @@ class ProviderHttp:
         extract: Callable[[httpx.Response], Any],
         *,
         headers: dict[str, str] | None = None,
+        max_bytes: int = MAX_RESPONSE_BYTES,
     ) -> Any:
         key = self._key(url, params)
         hit, value = self._cache.get(key)
@@ -192,7 +196,7 @@ class ProviderHttp:
         future: asyncio.Future = loop.create_future()
         self._inflight[key] = future
         try:
-            response = await self._request(url, params, headers)
+            response = await self._request(url, params, headers, max_bytes)
             value = extract(response)
             self._cache.set(key, value, ttl)
             if not future.done():
@@ -213,6 +217,7 @@ class ProviderHttp:
         url: str,
         params: dict[str, Any] | None,
         headers: dict[str, str] | None,
+        max_bytes: int = MAX_RESPONSE_BYTES,
     ) -> httpx.Response:
         last: Exception | None = None
         for attempt in range(1, MAX_ATTEMPTS + 1):
@@ -249,10 +254,8 @@ class ProviderHttp:
                     response.status_code,
                 )
 
-            if len(response.content) > MAX_RESPONSE_BYTES:
-                raise ProviderError(
-                    self.name, f"response exceeded {MAX_RESPONSE_BYTES} bytes"
-                )
+            if len(response.content) > max_bytes:
+                raise ProviderError(self.name, f"response exceeded {max_bytes} bytes")
             return response
 
         raise ProviderError(self.name, f"exhausted retries: {last}")

@@ -166,9 +166,16 @@ class AlertCard extends StatelessWidget {
               spacing: 6,
               runSpacing: 6,
               children: [
-                _Tag(label: alert.catalystType.label, emphasis: true),
+                _Tag(
+                  label: alert.catalystType.label,
+                  tooltip: alert.catalystType.description,
+                  emphasis: true,
+                ),
                 for (final tag in alert.ruleTags)
-                  _Tag(label: RuleType.labelFor(tag)),
+                  _Tag(
+                    label: RuleType.labelFor(tag),
+                    tooltip: RuleType.descriptionFor(tag),
+                  ),
               ],
             ),
             const SizedBox(height: 10),
@@ -206,9 +213,14 @@ class AlertCard extends StatelessWidget {
 }
 
 class _Tag extends StatelessWidget {
-  const _Tag({required this.label, this.emphasis = false});
+  const _Tag({
+    required this.label,
+    required this.tooltip,
+    this.emphasis = false,
+  });
 
   final String label;
+  final String tooltip;
   final bool emphasis;
 
   @override
@@ -216,18 +228,21 @@ class _Tag extends StatelessWidget {
     final color = emphasis
         ? AppColors.accent
         : Theme.of(context).colorScheme.onSurfaceVariant;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.12),
-        borderRadius: BorderRadius.circular(5),
-      ),
-      child: Text(
-        label,
-        style: TextStyle(
-          fontSize: 11,
-          color: color,
-          fontWeight: FontWeight.w600,
+    return Tooltip(
+      message: tooltip,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+        decoration: BoxDecoration(
+          color: color.withValues(alpha: 0.12),
+          borderRadius: BorderRadius.circular(5),
+        ),
+        child: Text(
+          label,
+          style: TextStyle(
+            fontSize: 11,
+            color: color,
+            fontWeight: FontWeight.w600,
+          ),
         ),
       ),
     );

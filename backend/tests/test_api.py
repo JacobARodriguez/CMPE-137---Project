@@ -205,6 +205,12 @@ async def test_alert_filters_and_user_isolation(api):
                 )
             )
         await session.commit()
+    # Alerts are only listed for tickers on the user's watchlist.
+    for headers, ticker in [(owner, "AAPL"), (owner, "TSLA"), (other, "AAPL")]:
+        added = await client.post(
+            "/watchlist", headers=headers, json={"ticker": ticker}
+        )
+        assert added.status_code == 201
 
     async def query(**params):
         response = await client.get("/alerts", headers=owner, params=params)
@@ -222,6 +228,40 @@ async def test_alert_filters_and_user_isolation(api):
     assert len(await query(confirmed_only=False)) == 3
     assert [r["ticker"] for r in await query(sort_by="recency", limit=1)] == ["TSLA"]
     assert await query(tickers="AAPL", direction="bearish") == []
+
+
+async def test_alerts_follow_the_watchlist(api):
+    client, factory, _ = api
+    headers = await register(client)
+    user_id = (await client.get("/auth/me", headers=headers)).json()["id"]
+    async with factory() as session:
+        for ticker in ("AAPL", "NVDA"):
+            session.add(
+                AlertRow(
+                    user_id=user_id,
+                    ticker=ticker,
+                    direction="bullish",
+                    catalyst_type="news",
+                    confidence=0.7,
+                    status="confirmed",
+                    why="fixture",
+                    rule_tags=["orb"],
+                )
+            )
+        await session.commit()
+
+    async def tickers():
+        response = await client.get("/alerts", headers=headers)
+        assert response.status_code == 200
+        return sorted(r["ticker"] for r in response.json())
+
+    assert await tickers() == []  # nothing watched, nothing shown
+    await client.post("/watchlist", headers=headers, json={"ticker": "NVDA"})
+    assert await tickers() == ["NVDA"]
+    await client.post("/watchlist", headers=headers, json={"ticker": "AAPL"})
+    assert await tickers() == ["AAPL", "NVDA"]
+    assert (await client.delete("/watchlist/AAPL", headers=headers)).status_code == 204
+    assert await tickers() == ["NVDA"]
 
 
 async def test_backtest_requires_owned_rule_set(api):
@@ -308,3 +348,27 @@ async def test_backtest_returns_503_when_market_data_is_unavailable(api, monkeyp
         },
     )
     assert response.status_code == 503, response.text
+
+
+async def test_onboarding_preference_is_per_user_and_persists(api):
+    client, _, _ = api
+    owner = await register(client)
+    other = await register(client, "other@example.com")
+    assert (await client.get("/auth/me/preferences")).status_code == 401
+
+    async def completed(headers):
+        response = await client.get("/auth/me/preferences", headers=headers)
+        assert response.status_code == 200
+        return response.json()["onboarding_completed"]
+
+    assert await completed(owner) is False
+    done = await client.put(
+        "/auth/me/preferences", headers=owner, json={"onboarding_completed": True}
+    )
+    assert done.status_code == 200 and done.json() == {"onboarding_completed": True}
+    assert await completed(owner) is True
+    assert await completed(other) is False  # per user
+    await client.put(
+        "/auth/me/preferences", headers=owner, json={"onboarding_completed": False}
+    )
+    assert await completed(owner) is False

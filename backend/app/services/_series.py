@@ -116,3 +116,48 @@ def generate_bars(ticker: str, limit: int, *, as_of: datetime | None = None) -> 
             )
         )
     return bars
+
+def generate_daily_bars(
+    ticker: str, days: int, *, as_of: datetime | None = None
+) -> list[Bar]:
+    """Deterministic daily bars (one per weekday) ending at the latest weekday.
+
+    A seeded random walk with a drift that follows `mock_direction`, so the
+    outlook has a believable trend to read offline. Same ticker and date in,
+    same series out. Timestamps are midnight ET in UTC, as Alpaca reports them.
+    """
+    import random
+
+    count = max(days, 1)
+    seed = seed_of(ticker)
+    rng = random.Random(seed)
+    drift = 0.0008 if mock_direction(ticker) is Direction.BULLISH else -0.0008
+    end = (as_of or datetime.now(timezone.utc)).astimezone(timezone.utc)
+    dates: list[datetime] = []
+    day = end.replace(hour=5, minute=0, second=0, microsecond=0)
+    while len(dates) < count:
+        if day.weekday() < 5:
+            dates.append(day)
+        day -= timedelta(days=1)
+    dates.reverse()
+
+    price = 40.0 + (seed % 300)
+    bars: list[Bar] = []
+    for ts in dates:
+        open_ = price
+        close = max(1.0, open_ * (1.0 + drift + rng.gauss(0.0, 0.015)))
+        high = max(open_, close) * (1.0 + abs(rng.gauss(0.0, 0.006)))
+        low = min(open_, close) * (1.0 - abs(rng.gauss(0.0, 0.006)))
+        volume = 1_000_000.0 * (1.0 + abs(rng.gauss(0.0, 0.35)))
+        bars.append(
+            Bar(
+                ts=ts,
+                open=round(open_, 4),
+                high=round(high, 4),
+                low=round(low, 4),
+                close=round(close, 4),
+                volume=round(volume),
+            )
+        )
+        price = close
+    return bars

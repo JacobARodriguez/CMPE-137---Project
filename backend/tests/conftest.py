@@ -11,10 +11,15 @@ from app.config import Settings, get_settings
 from app.db.models import Base
 from app.db.session import get_session
 from app.main import app
+from app.pipeline.discover import clear_scans
+from app.pipeline.outlook import clear_outlook_cache
 
 
 @pytest_asyncio.fixture(autouse=True)
 async def offline_environment(monkeypatch):
+    # Cached outlooks are keyed by event loop id, which tests can reuse.
+    clear_outlook_cache()
+    clear_scans()
     for name in Settings.model_fields:
         monkeypatch.delenv(name.upper(), raising=False)
         monkeypatch.delenv(name.lower(), raising=False)

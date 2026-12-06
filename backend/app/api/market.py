@@ -49,6 +49,7 @@ SUPPORTED_FORMS = frozenset(
 DEFAULT_FORMS = ("8-K", "10-K", "10-Q", "4")
 
 
+# Validates and normalises the {ticker} path value (422 if invalid).
 def _ticker(ticker: str = Path(max_length=16)) -> str:
     symbol = normalize_ticker(ticker)
     if symbol is None:
@@ -56,6 +57,7 @@ def _ticker(ticker: str = Path(max_length=16)) -> str:
     return symbol
 
 
+# Like _ticker, but also accepts an SEC CIK number.
 def _ticker_or_cik(ticker: str = Path(max_length=16)) -> str:
     raw = ticker.strip()
     if raw.isdigit() and len(raw) <= 10:
@@ -63,10 +65,12 @@ def _ticker_or_cik(ticker: str = Path(max_length=16)) -> str:
     return _ticker(raw)
 
 
+# Dependency that provides the data providers chosen by the settings.
 def _services(settings: Settings = Depends(get_settings)) -> ServiceBundle:
     return build_services(settings)
 
 
+# Key used to drop duplicate headlines between providers.
 def _news_key(item: NewsItem) -> str:
     return " ".join(item.headline.lower().split())
 
@@ -217,6 +221,7 @@ async def news(
     return sorted(merged.values(), key=lambda n: n.published_at, reverse=True)
 
 
+# GET /market/{ticker}/profile: company facts (404 if unknown).
 @market_router.get("/{ticker}/profile", response_model=CompanyProfileResponse)
 async def profile(
     ticker: str = Depends(_ticker),

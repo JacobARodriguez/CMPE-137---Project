@@ -70,6 +70,7 @@ DEFAULT_UNIVERSE: tuple[str, ...] = (
 _CONCURRENCY = 4
 
 
+# A compact horizon reading for the Discover list.
 @dataclass(frozen=True, slots=True)
 class DiscoverHorizon:
     key: str
@@ -80,6 +81,7 @@ class DiscoverHorizon:
     assessment: str
 
 
+# One stock in the Discover scan.
 @dataclass(frozen=True, slots=True)
 class DiscoverRow:
     ticker: str
@@ -94,6 +96,7 @@ class DiscoverRow:
     as_of: datetime | None
 
 
+# The latest scan results and whether a scan is running right now.
 @dataclass(slots=True)
 class ScanState:
     universe: tuple[str, ...]
@@ -111,6 +114,7 @@ def parse_universe(raw: str) -> tuple[str, ...]:
     return clean or DEFAULT_UNIVERSE
 
 
+# Shrinks a full outlook into the compact row Discover shows.
 def row_from_outlook(o: TickerOutlook) -> DiscoverRow:
     day_ago = (o.as_of or utcnow()) - timedelta(days=1)
     recent = [h for h in o.headlines if h.published_at >= day_ago]
@@ -144,15 +148,19 @@ def row_from_outlook(o: TickerOutlook) -> DiscoverRow:
 _STATES: dict[tuple, ScanState] = {}
 
 
+# Identifies a scan by event loop, provider selection and stock list.
 def _key(services, universe: tuple[str, ...]) -> tuple:
     loop = asyncio.get_running_loop()
     selection = tuple(sorted(getattr(services, "selection", {}).items()))
     return (id(loop), selection, universe)
 
 
+# Scans every stock in the universe a few at a time (to respect provider
+# rate limits) and stores the rows when done.
 async def _scan(state: ScanState, services) -> None:
     gate = asyncio.Semaphore(_CONCURRENCY)
 
+    # Builds the row for one stock, or None if its outlook failed.
     async def one(ticker: str) -> DiscoverRow | None:
         async with gate:
             try:
@@ -190,5 +198,6 @@ def scan_state(services, universe: tuple[str, ...], refresh: timedelta) -> ScanS
     return state
 
 
+# Forgets all scans (used by tests).
 def clear_scans() -> None:
     _STATES.clear()

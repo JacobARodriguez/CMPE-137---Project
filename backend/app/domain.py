@@ -11,19 +11,23 @@ from datetime import datetime, timedelta, timezone
 from enum import Enum
 
 
+# Current time in UTC (all timestamps in the backend are UTC).
 def utcnow() -> datetime:
     return datetime.now(timezone.utc)
 
 
+# Which way a catalyst or alert expects the price to move.
 class Direction(str, Enum):
     BULLISH = "bullish"
     BEARISH = "bearish"
 
+    # The other direction (bullish <-> bearish).
     @property
     def opposite(self) -> "Direction":
         return Direction.BEARISH if self is Direction.BULLISH else Direction.BULLISH
 
 
+# Kinds of real-world event that can start the alert pipeline.
 class CatalystType(str, Enum):
     EARNINGS_SURPRISE = "earnings_surprise"
     INSIDER_BUY = "insider_buy"
@@ -38,6 +42,7 @@ class CatalystType(str, Enum):
         return self in {CatalystType.FILING_8K, CatalystType.NEWS}
 
 
+# Which data provider a catalyst came from.
 class CatalystSource(str, Enum):
     ALPACA = "alpaca"
     UNUSUAL_WHALES = "unusual_whales"
@@ -45,6 +50,7 @@ class CatalystSource(str, Enum):
     SEC_EDGAR = "sec_edgar"
 
 
+# The four technical confirmation rules (implemented in pipeline/rules.py).
 class RuleType(str, Enum):
     ORB = "orb"
     EMA_CROSS = "ema_cross"
@@ -52,11 +58,13 @@ class RuleType(str, Enum):
     VWAP_RECLAIM = "vwap_reclaim"
 
 
+# How a rule set combines its rules: AND = all must fire, OR = any one.
 class Combinator(str, Enum):
     AND = "and"
     OR = "or"
 
 
+# Where a catalyst/alert is in its lifecycle.
 class AlertStatus(str, Enum):
     PENDING = "pending"      # catalyst tagged, confirmation window still open
     CONFIRMED = "confirmed"  # a technical rule confirmed it in-window
@@ -103,6 +111,7 @@ class Catalyst:
     payload: dict = field(default_factory=dict)
     id: str | None = None
 
+    # True once the confirmation window has closed.
     def expired(self, now: datetime | None = None) -> bool:
         return (now or utcnow()) >= self.window_expires_at
 
@@ -150,12 +159,15 @@ class RuleHit:
     detail: str
 
 
+# Outcome of evaluating a rule set at one bar: confirmed or not, and which
+# rules fired.
 @dataclass(frozen=True, slots=True)
 class ConfirmationResult:
     confirmed: bool
     hits: tuple[RuleHit, ...]
     evaluated_at: datetime
 
+    # Names of the rules that fired, e.g. ["orb", "volume_spike"].
     @property
     def rule_tags(self) -> list[str]:
         return [h.rule_type.value for h in self.hits]

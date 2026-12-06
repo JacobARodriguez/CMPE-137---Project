@@ -33,6 +33,7 @@ EXTENDED_CLOSE = time(20, 0)
 EARLY_EXTENDED_CLOSE = time(17, 0)
 
 
+# One trading day's regular and extended-hours open and close times.
 @dataclass(frozen=True, slots=True)
 class TradingDay:
     day: date
@@ -41,6 +42,7 @@ class TradingDay:
     extended_open: datetime
     extended_close: datetime
 
+    # True if the market closes before 4:00 PM (e.g. day after Thanksgiving).
     @property
     def early_close(self) -> bool:
         return self.close.time() < REGULAR_CLOSE
@@ -64,6 +66,8 @@ class OffsetSpan:
     abbreviation: str  # "EST" | "EDT"
 
 
+# Market state at a moment: open, pre-market, after-hours or closed (and
+# why), plus the next open/close times.
 @dataclass(frozen=True, slots=True)
 class SessionState:
     now: datetime
@@ -87,11 +91,13 @@ class SessionState:
 # ------------------------------------------------------------ NYSE rules ---
 
 
+# The n-th given weekday of a month, e.g. the 3rd Monday of January.
 def _nth_weekday(year: int, month: int, weekday: int, n: int) -> date:
     first = date(year, month, 1)
     return first + timedelta(days=(weekday - first.weekday()) % 7 + 7 * (n - 1))
 
 
+# The last given weekday of a month, e.g. the last Monday of May.
 def _last_weekday(year: int, month: int, weekday: int) -> date:
     last = date(year + (month == 12), month % 12 + 1, 1) - timedelta(days=1)
     return last - timedelta(days=(last.weekday() - weekday) % 7)
@@ -154,10 +160,12 @@ def nyse_early_closes(year: int) -> dict[date, str]:
     return closes
 
 
+# The NYSE holiday name for `day`, or None if it is not a holiday.
 def holiday_name(day: date) -> str | None:
     return nyse_holidays(day.year).get(day)
 
 
+# Combines a date and a clock time in New York time.
 def _at(day: date, clock: time) -> datetime:
     return datetime.combine(day, clock, tzinfo=NY)
 
@@ -192,6 +200,7 @@ def rule_trading_days(start: date, end: date) -> list[TradingDay]:
 def parse_alpaca_calendar(rows: list[dict]) -> list[TradingDay]:
     """Alpaca `/v2/calendar` rows -> TradingDay. Malformed rows are skipped."""
 
+    # Parses "0930" or "09:30" into a time.
     def hhmm(value: str) -> time:
         digits = value.replace(":", "")
         return time(int(digits[:2]), int(digits[2:4]))
@@ -319,6 +328,7 @@ def session_state(
     )
 
 
+# Weekdays the exchange is closed within [start, end], with the reason.
 def _closures(
     by_day: dict[date, TradingDay], start: date, end: date
 ) -> tuple[tuple[date, str], ...]:
@@ -331,6 +341,7 @@ def _closures(
     return tuple(found)
 
 
+# Whether the regular session (9:30-16:00 ET) is open at `now`.
 def is_regular_session(days: list[TradingDay], now: datetime) -> bool:
     return session_state(days, now, source="", horizon_days=0).state == "regular"
 

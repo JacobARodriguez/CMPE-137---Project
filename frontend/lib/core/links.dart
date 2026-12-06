@@ -29,6 +29,8 @@ bool isSafeWebLink(String? raw) {
 @visibleForTesting
 Future<bool> Function(String url)? debugLaunchOverride;
 
+/// Asks the operating system to open [url] in the default browser. Returns
+/// false on platforms where that isn't possible.
 Future<bool> _launch(String url) async {
   if (debugLaunchOverride != null) return debugLaunchOverride!(url);
   if (kIsWeb) return false;

@@ -33,6 +33,8 @@ _FILING_TITLES = {
 }
 
 
+# One "Needs attention" item. `id` stays the same across refreshes so the
+# same event is never listed twice.
 @dataclass(frozen=True, slots=True)
 class AttentionItem:
     id: str  # stable, for de-duplication and "seen" tracking
@@ -46,22 +48,29 @@ class AttentionItem:
     url: str | None = None
 
 
+# The briefing sentences together with the attention items.
 @dataclass(frozen=True, slots=True)
 class Briefing:
     sentences: list[str]
     attention: list[AttentionItem]
 
 
+# Formats a percentage without its sign, e.g. -4.2 -> "4.2%".
 def _pct(value: float) -> str:
     return f"{abs(value):.1f}%"
 
 
+# Joins words naturally: ["A"], ["A and B"], ["A, B and C"].
 def _list(words: list[str]) -> str:
     if len(words) <= 1:
         return "".join(words)
     return ", ".join(words[:-1]) + " and " + words[-1]
 
 
+# Builds the "Needs attention" list from each stock's outlook and recent
+# filings: big moves (4%+), unusual volume (2x+), direction flips since the
+# last session, conflicting evidence, clusters of headlines, earnings within
+# 7 days, missing data and new filings. Sorted by severity, then recency.
 def attention_items(
     outlooks: dict[str, TickerOutlook],
     *,
@@ -244,6 +253,9 @@ def attention_items(
     return unique
 
 
+# Writes the "Your market briefing" sentences from fixed templates filled
+# with real numbers. A sentence is skipped when its data is missing, so
+# nothing is made up.
 def briefing_sentences(
     outlooks: dict[str, TickerOutlook],
     overview: list[Indicator],
@@ -327,6 +339,8 @@ def briefing_sentences(
     return sentences
 
 
+# Builds the whole briefing: attention items first, then the sentences
+# (which summarise some of those items).
 def build_briefing(
     outlooks: dict[str, TickerOutlook],
     overview: list[Indicator],

@@ -43,6 +43,7 @@ class ServiceNotWired(RuntimeError):
 class ProviderError(RuntimeError):
     """A provider call failed in a way the caller should degrade around."""
 
+    # Remember which provider failed and the HTTP status, for /health.
     def __init__(self, provider: str, message: str, status: int | None = None):
         super().__init__(f"{provider}: {message}")
         self.provider = provider
@@ -53,6 +54,7 @@ class ProviderPremiumError(ProviderError):
     """The credential is valid but not entitled to this endpoint (401/403)."""
 
 
+# One news headline for a ticker, as any news provider returns it.
 @dataclass(frozen=True, slots=True)
 class NewsItem:
     ticker: str
@@ -64,6 +66,7 @@ class NewsItem:
     source: str = ""
 
 
+# One unusual options trade (large bet on the price going up or down).
 @dataclass(frozen=True, slots=True)
 class OptionsFlowEvent:
     ticker: str
@@ -73,6 +76,7 @@ class OptionsFlowEvent:
     observed_at: datetime
 
 
+# An insider trade from an SEC Form 4: who, buy or sell, shares and price.
 @dataclass(frozen=True, slots=True)
 class InsiderTransaction:
     ticker: str
@@ -119,6 +123,7 @@ class InsiderTrade:
     acquired: bool | None  # True acquired, False disposed, None unknown
     derivative: bool = False
 
+    # Dollar value of the trade (shares x price), if both are known.
     @property
     def value_usd(self) -> float | None:
         if self.shares is None or self.price is None:
@@ -126,6 +131,7 @@ class InsiderTrade:
         return self.shares * self.price
 
 
+# Full detail of a Form 4 (owner, role and every transaction in it).
 @dataclass(frozen=True, slots=True)
 class Form4Detail:
     owner: str
@@ -169,6 +175,7 @@ class SymbolMatch:
     exchange: str
 
 
+# Basic company facts used for names and industry grouping.
 @dataclass(frozen=True, slots=True)
 class CompanyProfile:
     ticker: str
@@ -195,6 +202,7 @@ class ScheduledEarnings:
     revenue_estimate: float | None = None
 
 
+# A reported quarter: actual vs estimated earnings per share.
 @dataclass(frozen=True, slots=True)
 class EarningsSurprise:
     ticker: str
@@ -203,6 +211,7 @@ class EarningsSurprise:
     eps_estimate: float
     reported_at: datetime
 
+    # How far actual EPS beat (+) or missed (-) the estimate, in percent.
     @property
     def surprise_pct(self) -> float:
         if self.eps_estimate == 0:
@@ -219,6 +228,7 @@ class MaterialityScore:
     rationale: str = ""
 
 
+# A paper-trading order (never sent to a real broker).
 @dataclass(frozen=True, slots=True)
 class OrderRequest:
     ticker: str
@@ -227,6 +237,7 @@ class OrderRequest:
     client_tag: str = ""
 
 
+# What the (mock) broker returns for an order.
 @dataclass(frozen=True, slots=True)
 class OrderReceipt:
     accepted: bool
@@ -246,16 +257,20 @@ class MarketDataService(Protocol):
     backtest route) trim the tail themselves.
     """
 
+    # Recent 1-minute bars, oldest first.
     async def get_bars(self, ticker: str, limit: int) -> list[Bar]: ...
 
     async def get_daily_bars(self, ticker: str, days: int) -> list[Bar]:
         """Up to `days` daily bars, oldest first, split/dividend adjusted."""
         ...
 
+    # News for the ticker published since `since`.
     async def get_news(self, ticker: str, since: datetime) -> list[NewsItem]: ...
 
+    # Latest trade/quote and daily bar, or None if unavailable.
     async def get_snapshot(self, ticker: str) -> MarketSnapshot | None: ...
 
+    # Ticker autocomplete by symbol prefix or company name.
     async def search_symbols(self, query: str, limit: int) -> list[SymbolMatch]: ...
 
     async def get_trading_calendar(
@@ -270,10 +285,12 @@ class MarketDataService(Protocol):
 class OptionsFlowService(Protocol):
     """Unusual options activity and insider filings (Unusual Whales)."""
 
+    # Unusual options activity since `since`.
     async def get_unusual_flow(
         self, ticker: str, since: datetime
     ) -> list[OptionsFlowEvent]: ...
 
+    # Insider transactions since `since`.
     async def get_insider_transactions(
         self, ticker: str, since: datetime
     ) -> list[InsiderTransaction]: ...
@@ -288,18 +305,22 @@ class FundamentalsService(Protocol):
     Alpaca news too, and two providers' copies would alert twice.
     """
 
+    # Reported earnings (with the surprise) since `since`.
     async def get_earnings_surprises(
         self, ticker: str, since: datetime
     ) -> list[EarningsSurprise]: ...
 
+    # Earnings reports scheduled within the next `days_ahead` days.
     async def get_upcoming_earnings(
         self, ticker: str, days_ahead: int
     ) -> list[ScheduledEarnings]: ...
 
+    # Company-specific news since `since`.
     async def get_company_news(
         self, ticker: str, since: datetime
     ) -> list[NewsItem]: ...
 
+    # Company profile, or None for an unknown ticker.
     async def get_company_profile(self, ticker: str) -> CompanyProfile | None: ...
 
     async def get_market_news(self, limit: int) -> list[NewsItem]:
@@ -311,12 +332,15 @@ class FundamentalsService(Protocol):
 class FilingsService(Protocol):
     """Free SEC EDGAR source: Form 4, 8-K, 10-K and 10-Q."""
 
+    # Form 4 insider trades filed since `since`.
     async def get_form4(
         self, ticker: str, since: datetime
     ) -> list[InsiderTransaction]: ...
 
+    # 8-K major-event filings since `since`.
     async def get_8k(self, ticker: str, since: datetime) -> list[FilingEvent]: ...
 
+    # Filings of the given form types since `since`, newest first.
     async def get_filings(
         self, ticker: str, since: datetime, forms: tuple[str, ...]
     ) -> list[FilingEvent]: ...
@@ -334,6 +358,7 @@ class MaterialityScorer(Protocol):
     never reach this interface; they carry their own magnitude.
     """
 
+    # Rates how important a piece of text is for the stock (0..1).
     async def score(self, ticker: str, text: str) -> MaterialityScore: ...
 
 
@@ -346,4 +371,5 @@ class ExecutionService(Protocol):
     routed through a licensed broker.
     """
 
+    # Records a paper order and returns a receipt.
     async def submit(self, order: OrderRequest) -> OrderReceipt: ...

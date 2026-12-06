@@ -357,4 +357,98 @@ void main() {
     expect(state.ruleSets, isEmpty);
     expect(state.isAuthenticated, false);
   });
+
+  testWidgets('editing prefills the form and saves with PUT', (tester) async {
+    tester.view.physicalSize = const Size(1000, 2400);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    Map<String, dynamic>? sent;
+    var current = saved(id: 7, name: 'Momentum');
+    final state = makeState((request) async {
+      if (request.method == 'PUT') {
+        expect(request.url.path, '/rule-sets/7');
+        sent = jsonDecode(request.body) as Map<String, dynamic>;
+        current = {...current, ...sent!};
+        return http.Response(jsonEncode(current), 200);
+      }
+      return http.Response(jsonEncode([current]), 200);
+    });
+    await state.refreshRuleSets();
+    await tester.pumpWidget(
+      MaterialApp(home: Scaffold(body: RulesScreen(state: state))),
+    );
+    await tester.tap(find.byKey(const ValueKey('edit_rule_set_7')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Edit rule set'), findsOneWidget);
+    expect(find.text('Make active'), findsNothing);
+    expect(find.widgetWithText(TextFormField, 'Momentum'), findsOneWidget);
+    // Rules the profile never saved start switched off.
+    final ema = tester.widget<SwitchListTile>(
+      find.byKey(const ValueKey('ema_cross')),
+    );
+    expect(ema.value, false);
+
+    await fill(tester, 'rule_name', 'Momentum v2');
+    await fill(tester, 'minutes', '30');
+    await tester.tap(find.text('Save changes'));
+    await tester.pumpAndSettle();
+
+    expect(sent!['name'], 'Momentum v2');
+    expect(sent!.containsKey('is_active'), false);
+    final rules = (sent!['rules'] as List).cast<Map<String, dynamic>>();
+    final orb = rules.firstWhere((r) => r['type'] == 'orb');
+    expect(orb['params']['minutes'], 30);
+    expect(rules.firstWhere((r) => r['type'] == 'ema_cross')['enabled'], false);
+    expect(find.text('Momentum v2'), findsOneWidget);
+    expect(find.text('Edit rule set'), findsNothing);
+  });
+
+  testWidgets('delete asks first and is blocked for the active set', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(1000, 1200);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final deleted = <String>[];
+    final state = makeState((request) async {
+      if (request.method == 'DELETE') {
+        deleted.add(request.url.path);
+        return http.Response('', 204);
+      }
+      return http.Response(
+        jsonEncode([
+          saved(),
+          saved(id: 2, name: 'Spare', active: false),
+        ]),
+        200,
+      );
+    });
+    await state.refreshRuleSets();
+    await tester.pumpWidget(
+      MaterialApp(home: Scaffold(body: RulesScreen(state: state))),
+    );
+
+    final activeDelete = tester.widget<IconButton>(
+      find.byKey(const ValueKey('delete_rule_set_1')),
+    );
+    expect(activeDelete.onPressed, isNull);
+
+    await tester.tap(find.byKey(const ValueKey('delete_rule_set_2')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(deleted, isEmpty);
+    expect(find.text('Spare'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('delete_rule_set_2')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('confirm_delete')));
+    await tester.pumpAndSettle();
+    expect(deleted, ['/rule-sets/2']);
+    expect(find.text('Spare'), findsNothing);
+    expect(state.ruleSets.map((r) => r.id), [1]);
+  });
 }

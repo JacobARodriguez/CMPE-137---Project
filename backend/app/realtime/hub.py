@@ -18,16 +18,21 @@ from typing import Any
 logger = logging.getLogger(__name__)
 
 
+# Keeps track of each user's open WebSocket connections so new alerts can be
+# pushed to exactly the users who should see them.
 class ConnectionHub:
+    # Open connections per user id (one user may have several windows open).
     def __init__(self) -> None:
         self._connections: dict[int, set[Any]] = defaultdict(set)
         self._lock = asyncio.Lock()
 
+    # Registers a newly opened connection for the user.
     async def connect(self, user_id: int, websocket: Any) -> None:
         async with self._lock:
             self._connections[user_id].add(websocket)
         logger.info("WebSocket connected for user %s", user_id)
 
+    # Removes a closed connection.
     async def disconnect(self, user_id: int, websocket: Any) -> None:
         async with self._lock:
             self._connections.get(user_id, set()).discard(websocket)
@@ -35,6 +40,7 @@ class ConnectionHub:
                 self._connections.pop(user_id, None)
         logger.info("WebSocket disconnected for user %s", user_id)
 
+    # Number of open connections (for one user, or for everyone).
     def connection_count(self, user_id: int | None = None) -> int:
         if user_id is not None:
             return len(self._connections.get(user_id, set()))

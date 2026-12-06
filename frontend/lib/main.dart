@@ -26,10 +26,13 @@ const String kApiBaseUrl = String.fromEnvironment(
   defaultValue: 'http://127.0.0.1:8000',
 );
 
+/// Program entry point: starts the Flutter app.
 void main() {
   runApp(const ConfluenceApp());
 }
 
+/// Root widget. Creates the single [AppState] (with its API client and alert
+/// socket) and chooses the first screen.
 class ConfluenceApp extends StatefulWidget {
   const ConfluenceApp({super.key});
 
@@ -62,7 +65,9 @@ class _ConfluenceAppState extends State<ConfluenceApp> {
       debugShowCheckedModeBanner: false,
       theme: buildLightTheme(),
       darkTheme: buildDarkTheme(),
-      themeMode: ThemeMode.dark,
+      themeMode: ThemeMode.light,
+      // Show the sign-in screen until the user is authenticated, then the
+      // main shell. Rebuilds automatically on login and logout.
       home: ListenableBuilder(
         listenable: _state,
         builder: (context, _) => _state.isAuthenticated

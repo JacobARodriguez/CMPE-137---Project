@@ -17,7 +17,7 @@ pydantic-settings>=2.7
 email-validator>=2.2          # required by pydantic EmailStr in app/schemas.py
 
 # --- Persistence -------------------------------------------------------------
-SQLAlchemy>=2.0.36
+SQLAlchemy[asyncio]>=2.0.36
 aiosqlite>=0.20               # offline/dev driver; no Postgres needed
 # PostgreSQL driver lives in requirements-postgres.txt -- it needs a C compiler
 # on Pythons it has no wheel for, and dev does not need it.

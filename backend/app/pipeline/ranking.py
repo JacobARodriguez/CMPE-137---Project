@@ -18,16 +18,20 @@ from typing import Protocol, runtime_checkable
 from app.domain import Catalyst, CatalystType, ConfirmationResult, utcnow
 
 
+# What the ranker looks at: the catalyst and the rules that confirmed it.
 @dataclass(frozen=True, slots=True)
 class RankingInput:
     catalyst: Catalyst
     confirmation: ConfirmationResult
 
 
+# Interface for anything that can rank confirmed alerts.
 @runtime_checkable
 class Ranker(Protocol):
+    # Confidence from 0 to 1.
     def score(self, item: RankingInput) -> float: ...
 
+    # Plain-English reason for the alert.
     def explain(self, item: RankingInput) -> str: ...
 
 
@@ -55,6 +59,8 @@ class HeuristicRanker:
     #: Rule hits at or above this count are treated as full agreement.
     FULL_AGREEMENT_HITS = 3
 
+    # The four ingredients of confidence, each 0..1: catalyst type, catalyst
+    # size, how many rules agreed, and how fresh the catalyst is.
     def _components(self, item: RankingInput) -> dict[str, float]:
         catalyst, confirmation = item.catalyst, item.confirmation
 
@@ -77,6 +83,8 @@ class HeuristicRanker:
             "freshness": freshness,
         }
 
+    # Confidence = 30% catalyst type + 30% magnitude + 25% rule agreement
+    # + 15% freshness.
     def score(self, item: RankingInput) -> float:
         c = self._components(item)
         raw = (
@@ -105,14 +113,17 @@ class ModelRanker:
     `build_ranker`. Nothing else in the codebase needs to change.
     """
 
+    # Placeholder for a future trained model.
     def __init__(self, model_path: str) -> None:
         self._model_path = model_path
 
+    # Not implemented yet.
     def score(self, item: RankingInput) -> float:
         raise NotImplementedError(
             "The trained ranking model is phase 2. Use HeuristicRanker."
         )
 
+    # Not implemented yet.
     def explain(self, item: RankingInput) -> str:
         raise NotImplementedError(
             "The trained ranking model is phase 2. Use HeuristicRanker."

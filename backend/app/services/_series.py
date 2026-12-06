@@ -39,6 +39,8 @@ _EVENT_VOLUME_MULTIPLE = 6.0
 _WICK = 0.02                # constant high/low padding around the body
 
 
+# A stable number derived from the ticker, so mock data is the same every
+# run (same ticker in, same data out).
 def seed_of(ticker: str) -> int:
     return int(hashlib.sha256(ticker.upper().encode()).hexdigest()[:8], 16)
 
@@ -48,10 +50,12 @@ def breaks_out(ticker: str) -> bool:
     return seed_of(ticker) % 2 == 0
 
 
+# The direction the mock data favours for a ticker (3 in 4 are bullish).
 def mock_direction(ticker: str) -> Direction:
     return Direction.BULLISH if seed_of(ticker) % 4 != 3 else Direction.BEARISH
 
 
+# 09:30 New York time on the reference day, in UTC.
 def _session_start(reference: datetime) -> datetime:
     return reference.astimezone(timezone.utc).replace(
         hour=_SESSION_OPEN_HOUR,

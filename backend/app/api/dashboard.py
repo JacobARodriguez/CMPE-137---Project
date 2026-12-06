@@ -77,6 +77,8 @@ async def record_history(
     return previous
 
 
+# GET /dashboard/summary: market overview tiles, the written briefing and
+# the needs-attention list for the user's watchlist.
 @dashboard_router.get("/summary", response_model=DashboardSummaryResponse)
 async def dashboard_summary(
     user: User = Depends(get_current_user),
@@ -96,6 +98,7 @@ async def dashboard_summary(
 
     gate = asyncio.Semaphore(MAX_CONCURRENT_OUTLOOKS)
 
+    # One ticker's outlook (from the shared cache), a few at a time.
     async def one(ticker: str):
         async with gate:
             return await cached_outlook(ticker, services)

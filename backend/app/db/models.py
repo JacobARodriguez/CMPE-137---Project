@@ -33,10 +33,12 @@ from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 JSONVariant = JSON().with_variant(postgresql.JSONB, "postgresql")
 
 
+# Base class every table model inherits from.
 class Base(DeclarativeBase):
     pass
 
 
+# A user account. Only the password hash is stored.
 class User(Base):
     __tablename__ = "users"
 
@@ -56,6 +58,7 @@ class User(Base):
     )
 
 
+# One ticker on a user's watchlist (unique per user).
 class WatchlistItem(Base):
     __tablename__ = "watchlist_items"
     __table_args__ = (
@@ -102,6 +105,7 @@ class RuleSetRow(Base):
     )
 
 
+# One rule inside a rule set, with its parameters stored as JSON.
 class RuleRow(Base):
     __tablename__ = "rules"
 

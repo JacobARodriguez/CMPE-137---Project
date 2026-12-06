@@ -61,6 +61,7 @@ FORM_DESCRIPTIONS["SCHEDULE 13D"] = FORM_DESCRIPTIONS["SC 13D"]
 FORM_DESCRIPTIONS["SCHEDULE 13G"] = FORM_DESCRIPTIONS["SC 13G"]
 
 
+# The user's watched tickers.
 async def _watchlist(session: AsyncSession, user: User) -> list[str]:
     return list(
         await session.scalars(
@@ -71,6 +72,8 @@ async def _watchlist(session: AsyncSession, user: User) -> list[str]:
     )
 
 
+# Which tickers to fetch: the requested one (if valid and watched) or the
+# whole watchlist.
 def _ticker_filter(ticker: str | None, watched: list[str]) -> list[str]:
     if not ticker:
         return watched
@@ -109,6 +112,7 @@ async def news_feed(
         tickers = _ticker_filter(ticker, await _watchlist(session, user))
         gate = asyncio.Semaphore(_CONCURRENCY)
 
+        # Fetches Alpaca news, Finnhub news and the profile for one ticker.
         async def one(t: str):
             async with gate:
                 alpaca, finnhub, profile = await asyncio.gather(
@@ -118,6 +122,7 @@ async def news_feed(
                     return_exceptions=True,
                 )
 
+            # A gathered result, or `empty` if it failed.
             def ok(v, empty):
                 return empty if isinstance(v, BaseException) or v is None else v
 
@@ -178,6 +183,7 @@ async def filing_feed(
     form4s = [f for f in filings if f.form.split("/")[0] == "4"][:MAX_FORM4_DETAILS]
     gate = asyncio.Semaphore(_CONCURRENCY)
 
+    # Fetches Form 4 details, a few at a time.
     async def details(f):
         async with gate:
             return await services.filings.get_form4_details(f)

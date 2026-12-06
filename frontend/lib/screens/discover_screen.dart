@@ -14,6 +14,8 @@ import '../state/app_state.dart';
 import '../widgets/outlook_card.dart';
 import 'ticker_detail_screen.dart';
 
+/// The category chips across the top of the page. Each has a short label and
+/// a tooltip description of what qualifies a stock for it.
 enum DiscoverCategory {
   gainers('Top gainers', 'Biggest rises in the latest session'),
   losers('Top losers', 'Biggest falls in the latest session'),
@@ -31,6 +33,10 @@ enum DiscoverCategory {
   final String description;
 }
 
+/// Options for the "Reliability" dropdown:
+///  any            - no filtering,
+///  supported      - only Strong or Moderate historical support,
+///  notConflicting - hide stocks whose track record is "Conflicting".
 enum ReliabilityFilter { any, supported, notConflicting }
 
 /// The rows of [rows] in [category], best first, each with the reason it
@@ -40,12 +46,16 @@ List<(DiscoverRow, String)> categorize(
   DiscoverCategory category,
   String horizon,
 ) {
+  // Formats a percentage without its sign (the text says "Up" or "Down").
   String pct(double v) => '${v.abs().toStringAsFixed(1)}%';
   final label = switch (horizon) {
     'day' => 'next day',
     'month' => 'next month',
     _ => 'next week',
   };
+  // Each match is stored as (row, reason text, sort key). The sort key is
+  // whatever "best" means for the category, e.g. the size of the rise for
+  // gainers or the score for bullish signals.
   final out = <(DiscoverRow, String, num)>[];
   for (final r in rows) {
     final h = r.horizon(horizon);
@@ -66,6 +76,8 @@ List<(DiscoverRow, String)> categorize(
         out.add((r, 'Bearish $label, strength ${h!.signalStrength}', -h.score));
       case DiscoverCategory.trending when r.newsCount >= 2:
         out.add((r, '${r.newsCount} headlines in the past day', r.newsCount));
+      // Historical support: a non-neutral signal whose track record is Strong
+      // or Moderate. Strong ranks above Moderate, then by signal strength.
       case DiscoverCategory.supported
           when h != null &&
               h.direction != Lean.neutral &&
@@ -77,10 +89,13 @@ List<(DiscoverRow, String)> categorize(
               '$label signal',
           h.reliability.rank * 1000 + h.signalStrength,
         ));
+      // The row doesn't qualify for this category.
       default:
         break;
     }
   }
+  // Highest sort key first; ties broken alphabetically by ticker so the order
+  // never jumps around between rebuilds.
   out.sort((a, b) {
     final c = b.$3.compareTo(a.$3);
     return c != 0 ? c : a.$1.ticker.compareTo(b.$1.ticker);
@@ -88,6 +103,8 @@ List<(DiscoverRow, String)> categorize(
   return [for (final (row, reason, _) in out) (row, reason)];
 }
 
+/// The Discover page. Shows the backend's periodic scan of a fixed list of
+/// large US stocks, grouped by the selected category and narrowed by filters.
 class DiscoverScreen extends StatefulWidget {
   const DiscoverScreen({super.key, required this.state, this.pollEvery});
 
@@ -101,9 +118,12 @@ class DiscoverScreen extends StatefulWidget {
 }
 
 class _DiscoverScreenState extends State<DiscoverScreen> {
+  // Latest scan from the server (null until the first response).
   DiscoverResult? _result;
   String? _error;
+  // Re-fetch timer, used only while the server says a scan is still running.
   Timer? _poll;
+  // Current filter choices.
   DiscoverCategory _category = DiscoverCategory.gainers;
   String _horizon = 'week';
   Lean? _direction;
@@ -126,6 +146,8 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
     super.dispose();
   }
 
+  /// Fetches the scan. If the server is still scanning, schedule another
+  /// fetch in a few seconds so results appear without a manual refresh.
   Future<void> _load() async {
     try {
       final r = await widget.state.api.fetchDiscover();
@@ -148,6 +170,8 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
     }
   }
 
+  /// Applies the filter controls (price range, direction, volume,
+  /// reliability), then picks and ranks the rows for the chosen category.
   List<(DiscoverRow, String)> _visible() {
     final rows = _result?.rows ?? const <DiscoverRow>[];
     final min = double.tryParse(_minPrice.text);
@@ -190,6 +214,8 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
                 ),
               ),
               const SizedBox(height: 4),
+              // Which stocks were scanned and when; plus the "research, not
+              // recommendations" note from the server.
               if (result != null) ...[
                 Text(
                   'Scanning ${result.universeLabel}. '
@@ -204,6 +230,7 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
                 ),
               ],
               const SizedBox(height: 12),
+              // Category chips (only one can be selected).
               Wrap(
                 spacing: 8,
                 runSpacing: 8,
@@ -221,6 +248,8 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
                 ],
               ),
               const SizedBox(height: 12),
+              // Filter row: time frame, direction, reliability, minimum
+              // volume and a min/max price range.
               Wrap(
                 spacing: 10,
                 runSpacing: 10,
@@ -300,11 +329,14 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
                 ],
               ),
               const SizedBox(height: 12),
+              // Thin progress bar while a scan is running.
               if (result?.scanning ?? false)
                 const Padding(
                   padding: EdgeInsets.only(bottom: 8),
                   child: LinearProgressIndicator(),
                 ),
+              // Body: an error, a loading spinner, an empty-state message, or
+              // one tile per matching stock.
               if (_error != null)
                 Text("Couldn't load Discover. $_error")
               else if (result == null)
@@ -337,6 +369,9 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
   }
 }
 
+/// One stock in the results: ticker, name and price on top, the reason it
+/// matched the category, small indicator chips, and two actions (add/remove
+/// from watchlist, open the full analysis).
 class _DiscoverTile extends StatelessWidget {
   const _DiscoverTile({
     required this.state,
@@ -355,6 +390,7 @@ class _DiscoverTile extends StatelessWidget {
     final theme = Theme.of(context);
     final muted = theme.colorScheme.onSurfaceVariant;
     final h = row.horizon(horizon);
+    // Decides whether the button says "Add" or "On watchlist (remove)".
     final watched = state.watchlist.any((w) => w.ticker == row.ticker);
     return Card(
       key: ValueKey('discover-${row.ticker}'),
@@ -422,6 +458,8 @@ class _DiscoverTile extends StatelessWidget {
               ],
             ),
             const SizedBox(height: 6),
+            // Indicators: direction pill, strength, reliability, relative
+            // volume, number of headlines and a conflicting-evidence warning.
             Wrap(
               spacing: 12,
               runSpacing: 6,
@@ -504,6 +542,8 @@ class _DiscoverTile extends StatelessWidget {
   }
 }
 
+/// Compact labelled dropdown used by the filter row. [items] maps each value
+/// to the text shown for it.
 class _SmallDropdown<T> extends StatelessWidget {
   const _SmallDropdown({
     super.key,

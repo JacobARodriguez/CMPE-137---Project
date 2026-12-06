@@ -20,12 +20,16 @@ class ServiceMode(str, Enum):
     MOCK = "mock"  # always mock, even if keys are present
 
 
+# Which engine rates how important a news item or filing is.
 class MaterialityBackend(str, Enum):
     MOCK = "mock"
     CLAUDE = "claude"
     FINBERT = "finbert"
 
 
+# All settings, read from environment variables or backend/.env (names
+# are case-insensitive, e.g. ALPACA_API_KEY -> alpaca_api_key). Every
+# field has a default, so the app runs with no .env at all.
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
         env_file=".env", env_file_encoding="utf-8", extra="ignore"
@@ -80,20 +84,25 @@ class Settings(BaseSettings):
     materiality_backend: MaterialityBackend = MaterialityBackend.MOCK
     anthropic_api_key: str | None = None
 
+    # Use simulated prices unless BOTH Alpaca key and secret are set (or
+    # SERVICE_MODE=mock forces mocks).
     @property
     def use_mock_market_data(self) -> bool:
         return self.service_mode is ServiceMode.MOCK or not (
             self.alpaca_api_key and self.alpaca_api_secret
         )
 
+    # Use simulated options flow unless an Unusual Whales key is set.
     @property
     def use_mock_options_flow(self) -> bool:
         return self.service_mode is ServiceMode.MOCK or not self.unusual_whales_api_key
 
+    # Use simulated fundamentals unless a Finnhub key is set.
     @property
     def use_mock_fundamentals(self) -> bool:
         return self.service_mode is ServiceMode.MOCK or not self.finnhub_api_key
 
+    # Use simulated filings unless ENABLE_REAL_FILINGS=true (SEC needs no key).
     @property
     def use_mock_filings(self) -> bool:
         return self.service_mode is ServiceMode.MOCK or not self.enable_real_filings
@@ -112,6 +121,7 @@ def warn_if_insecure(settings: Settings) -> list[str]:
     return problems
 
 
+# The settings, loaded once and cached for the life of the process.
 @lru_cache
 def get_settings() -> Settings:
     return Settings()

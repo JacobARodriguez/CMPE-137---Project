@@ -20,13 +20,16 @@ def note(provider: str, text: str) -> None:
     _NOTES[provider] = text
 
 
+# Clears the note for a provider once it works again.
 def clear(provider: str) -> None:
     _NOTES.pop(provider, None)
 
 
+# All current provider notes (shown at /health).
 def notes() -> dict[str, str]:
     return dict(_NOTES)
 
 
+# Clears every note (used by tests).
 def clear_all() -> None:
     _NOTES.clear()

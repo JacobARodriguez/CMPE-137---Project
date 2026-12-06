@@ -31,6 +31,7 @@ _STOPWORDS = frozenset(
 )
 
 
+# One article for the News page after duplicates are merged.
 @dataclass(frozen=True, slots=True)
 class Article:
     id: str
@@ -62,6 +63,8 @@ def sentiment(headline: str) -> str:
     return "neutral"
 
 
+# "high" if the headline names the company, "medium" if only the body
+# does, otherwise "market" news.
 def relevance(item: NewsItem, ticker: str, company: str) -> str:
     if _mentions_company(item.headline, ticker, company):
         return "high"
@@ -70,10 +73,12 @@ def relevance(item: NewsItem, ticker: str, company: str) -> str:
     return "low"
 
 
+# Lower-cases and collapses whitespace, for exact-duplicate checks.
 def _norm(text: str) -> str:
     return " ".join(text.lower().split())
 
 
+# Meaningful words of a headline (4+ letters, common words removed).
 def _tokens(text: str) -> set[str]:
     return {
         w
@@ -82,6 +87,8 @@ def _tokens(text: str) -> set[str]:
     }
 
 
+# Two headlines are near-duplicates when they share enough words
+# (Jaccard similarity >= SIMILARITY).
 def _similar(a: set[str], b: set[str]) -> bool:
     if not a or not b:
         return False

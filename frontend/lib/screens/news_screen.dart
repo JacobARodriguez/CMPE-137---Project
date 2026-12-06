@@ -1,4 +1,10 @@
 /// News & Filings: watchlist news, market news and SEC filings in one place.
+///
+/// The page has three tabs:
+///  * For You     - news about the stocks on the user's watchlist,
+///  * Market News - general market headlines,
+///  * SEC Filings - official filings (8-K, 10-K, Form 4 ...) for watched stocks.
+/// Each tab loads its own data from the backend and has its own filters.
 library;
 
 import 'package:flutter/material.dart';
@@ -12,6 +18,8 @@ import '../state/app_state.dart';
 import '../widgets/outlook_card.dart';
 import 'ticker_detail_screen.dart';
 
+/// Human-friendly age of a timestamp: "just now", "5 min ago", "3 h ago", or
+/// a short date once it is more than a day old.
 String timeAgo(DateTime when) {
   final diff = DateTime.now().difference(when.toLocal());
   if (diff.inMinutes < 1) return 'just now';
@@ -20,6 +28,7 @@ String timeAgo(DateTime when) {
   return DateFormat('MMM d').format(when.toLocal());
 }
 
+/// Opens the full analysis page for [ticker] (used by the ticker chips).
 void _openStock(BuildContext context, AppState state, String ticker) {
   Navigator.of(context).push(
     MaterialPageRoute<void>(
@@ -28,6 +37,7 @@ void _openStock(BuildContext context, AppState state, String ticker) {
   );
 }
 
+/// The page shell: title, tab bar and the three tab bodies.
 class NewsScreen extends StatelessWidget {
   const NewsScreen({super.key, required this.state});
 
@@ -74,6 +84,8 @@ class NewsScreen extends StatelessWidget {
   }
 }
 
+/// A news list with filters. [scope] is "watchlist" (For You tab) or
+/// "market" (Market News tab); the backend chooses articles accordingly.
 class _NewsTab extends StatefulWidget {
   const _NewsTab({required this.state, required this.scope});
 
@@ -84,10 +96,14 @@ class _NewsTab extends StatefulWidget {
   State<_NewsTab> createState() => _NewsTabState();
 }
 
+// AutomaticKeepAliveClientMixin keeps this tab alive when the user switches
+// tabs, so it doesn't reload (and lose its filters) every time.
 class _NewsTabState extends State<_NewsTab> with AutomaticKeepAliveClientMixin {
   NewsFeed? _feed;
   String? _error;
   bool _loading = false;
+  // Filter values; null means "any". They are sent to the server as query
+  // parameters, so filtering happens on the backend.
   String? _ticker;
   String? _sentiment;
   String? _source;
@@ -102,6 +118,7 @@ class _NewsTabState extends State<_NewsTab> with AutomaticKeepAliveClientMixin {
     _load();
   }
 
+  /// Requests the news feed with the current filters.
   Future<void> _load() async {
     setState(() {
       _loading = true;
@@ -125,6 +142,7 @@ class _NewsTabState extends State<_NewsTab> with AutomaticKeepAliveClientMixin {
     }
   }
 
+  /// Applies a filter change and reloads the list.
   void _set(VoidCallback change) {
     setState(change);
     _load();
@@ -137,12 +155,15 @@ class _NewsTabState extends State<_NewsTab> with AutomaticKeepAliveClientMixin {
     final muted = theme.colorScheme.onSurfaceVariant;
     final feed = _feed;
     final watchlist = widget.state.watchlist.map((w) => w.ticker).toList();
+    // Source dropdown options: providers in the feed, plus the currently
+    // selected one so it never disappears from its own dropdown.
     final sources = {...?feed?.sources, ?_source}.toList()..sort();
     return RefreshIndicator(
       onRefresh: _load,
       child: ListView(
         padding: const EdgeInsets.all(16),
         children: [
+          // Filters: stock (For You tab only), tone, source and time range.
           Wrap(
             spacing: 8,
             runSpacing: 8,
@@ -204,6 +225,7 @@ class _NewsTabState extends State<_NewsTab> with AutomaticKeepAliveClientMixin {
               style: theme.textTheme.labelSmall?.copyWith(color: muted),
             ),
           const SizedBox(height: 8),
+          // Body: error, loading, empty watchlist, no matches, or the cards.
           if (_error != null)
             _Message(
               icon: Icons.error_outline,
@@ -233,6 +255,8 @@ class _NewsTabState extends State<_NewsTab> with AutomaticKeepAliveClientMixin {
   }
 }
 
+/// One article: headline, ticker chips, tone and relevance, source and age,
+/// a short summary, a count of merged duplicates, and an "Open article" link.
 class _ArticleCard extends StatelessWidget {
   const _ArticleCard({required this.state, required this.article});
 
@@ -334,6 +358,8 @@ class SentimentChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // Map the tone to a colour family, label and icon. "Uncertain" uses the
+    // amber warning colour because the wording points both ways.
     final (Lean? lean, String label, IconData icon) = switch (sentiment) {
       'positive' => (Lean.bullish, 'Positive', Icons.trending_up),
       'negative' => (Lean.bearish, 'Negative', Icons.trending_down),
@@ -365,6 +391,8 @@ class SentimentChip extends StatelessWidget {
   }
 }
 
+/// The SEC Filings tab: filings for watched stocks, filterable by stock,
+/// form type and age.
 class _FilingsTab extends StatefulWidget {
   const _FilingsTab({required this.state});
 
@@ -379,6 +407,8 @@ class _FilingsTabState extends State<_FilingsTab>
   FilingFeed? _feed;
   String? _error;
   bool _loading = false;
+  // Stock and age filters are sent to the server; the form-type group filter
+  // (_group) is applied locally in build().
   String? _ticker;
   String? _group;
   int _days = 30;
@@ -392,6 +422,7 @@ class _FilingsTabState extends State<_FilingsTab>
     _load();
   }
 
+  /// Requests filings for the selected stock and time range.
   Future<void> _load() async {
     setState(() {
       _loading = true;
@@ -418,6 +449,7 @@ class _FilingsTabState extends State<_FilingsTab>
     final theme = Theme.of(context);
     final feed = _feed;
     final watchlist = widget.state.watchlist.map((w) => w.ticker).toList();
+    // Filings that match the selected form-type group.
     final shown = [
       for (final f in feed?.filings ?? const <FilingItem>[])
         if (_group == null || f.group == _group) f,
@@ -515,6 +547,8 @@ class _FilingsTabState extends State<_FilingsTab>
   }
 }
 
+/// One filing: form badge, ticker, company and date, a plain-English
+/// description of the form, and, for Form 4, the insider's trades.
 class _FilingCard extends StatelessWidget {
   const _FilingCard({required this.state, required this.filing});
 
@@ -578,6 +612,9 @@ class _FilingCard extends StatelessWidget {
               f.summary,
               style: theme.textTheme.labelSmall?.copyWith(color: muted),
             ),
+            // Insider (Form 4) details. A filled bullet marks a real open-
+            // market trade; a hollow one marks grants, exercises and the like.
+            // At most six trades are listed.
             if (insider != null) ...[
               const SizedBox(height: 8),
               Container(
@@ -628,6 +665,7 @@ class _FilingCard extends StatelessWidget {
   }
 }
 
+/// Compact labelled dropdown used by the filter rows.
 class _Dropdown<T> extends StatelessWidget {
   const _Dropdown({
     super.key,
@@ -670,6 +708,7 @@ class _Dropdown<T> extends StatelessWidget {
   }
 }
 
+/// An icon with a short message, for empty and error states.
 class _Message extends StatelessWidget {
   const _Message({required this.icon, required this.text});
 

@@ -42,10 +42,12 @@ TIGHT_RULES = RuleSet(
 )
 
 
+# Prints an underlined section heading.
 def _rule(text: str) -> None:
     print(f"\n{text}\n{'-' * len(text)}")
 
 
+# Runs one pipeline cycle on mock data and prints each stage's results.
 async def main() -> None:
     settings = Settings(_env_file=None)
     services = build_services(settings)

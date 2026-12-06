@@ -38,6 +38,7 @@ from app.services.exchange_calendar import TradingDay, rule_trading_days
 from app.services.symbol_search import rank_symbols
 
 
+# Today's date at 00:00 UTC; mock events are dated relative to it.
 def _midnight_utc() -> datetime:
     return datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
 
@@ -69,9 +70,11 @@ _MOCK_SYMBOLS = tuple(
 class MockMarketData:
     """Stands in for Alpaca."""
 
+    # Searches a small built-in list of real company names.
     async def search_symbols(self, query: str, limit: int) -> list[SymbolMatch]:
         return rank_symbols(_MOCK_SYMBOLS, query, limit)
 
+    # Market calendar from the published NYSE holiday rules.
     async def get_trading_calendar(
         self, start: date, end: date
     ) -> tuple[list[TradingDay], str]:
@@ -81,12 +84,15 @@ class MockMarketData:
 
     bars_delay_minutes = 0
 
+    # Synthetic 1-minute bars (same ticker -> same bars every run).
     async def get_bars(self, ticker: str, limit: int) -> list[Bar]:
         return generate_bars(ticker, limit)
 
+    # Synthetic daily bars for the outlook engine and Discover.
     async def get_daily_bars(self, ticker: str, days: int) -> list[Bar]:
         return generate_daily_bars(ticker, days)
 
+    # A snapshot built from the latest synthetic bars.
     async def get_snapshot(self, ticker: str) -> MarketSnapshot | None:
         bars = generate_bars(ticker, 60)
         last, first = bars[-1], bars[0]
@@ -108,6 +114,8 @@ class MockMarketData:
             coverage="Synthetic data; no provider configured",
         )
 
+    # Simulated headlines for roughly one ticker in three (chosen by a hash of
+    # the ticker), so some stocks have news and some do not.
     async def get_news(self, ticker: str, since: datetime) -> list[NewsItem]:
         seed = _seed(ticker)
         if seed % 3 != 0:
@@ -140,6 +148,7 @@ class MockMarketData:
 class MockOptionsFlow:
     """Stands in for Unusual Whales."""
 
+    # Simulated unusual options trades for some tickers.
     async def get_unusual_flow(
         self, ticker: str, since: datetime
     ) -> list[OptionsFlowEvent]:
@@ -161,6 +170,7 @@ class MockOptionsFlow:
             )
         ]
 
+    # Simulated insider trades for some tickers.
     async def get_insider_transactions(
         self, ticker: str, since: datetime
     ) -> list[InsiderTransaction]:
@@ -184,6 +194,7 @@ class MockOptionsFlow:
 class MockFundamentals:
     """Stands in for Finnhub."""
 
+    # A simulated earnings beat or miss for some tickers.
     async def get_earnings_surprises(
         self, ticker: str, since: datetime
     ) -> list[EarningsSurprise]:
@@ -206,6 +217,7 @@ class MockFundamentals:
             )
         ]
 
+    # A simulated upcoming earnings date 0-44 days away.
     async def get_upcoming_earnings(
         self, ticker: str, days_ahead: int
     ) -> list[ScheduledEarnings]:
@@ -222,6 +234,7 @@ class MockFundamentals:
             )
         ]
 
+    # Simulated company headlines (clearly labelled "simulated").
     async def get_company_news(self, ticker: str, since: datetime) -> list[NewsItem]:
         return [
             NewsItem(
@@ -233,6 +246,7 @@ class MockFundamentals:
             )
         ]
 
+    # Simulated general market headlines.
     async def get_market_news(self, limit: int) -> list[NewsItem]:
         headlines = [
             "Stocks drift as investors await inflation data (simulated)",
@@ -251,6 +265,7 @@ class MockFundamentals:
             for i, h in enumerate(headlines[: max(limit, 0)])
         ]
 
+    # A placeholder profile ("<TICKER> Mock Corp.").
     async def get_company_profile(self, ticker: str) -> CompanyProfile | None:
         return CompanyProfile(
             ticker=ticker,
@@ -265,6 +280,7 @@ class MockFundamentals:
 class MockFilings:
     """Stands in for SEC EDGAR Form 4."""
 
+    # Simulated Form 4 insider filings for about one ticker in seven.
     async def get_form4(self, ticker: str, since: datetime) -> list[InsiderTransaction]:
         seed = _seed(ticker)
         if seed % 7 != 0:
@@ -282,17 +298,20 @@ class MockFilings:
             )
         ]
 
+    # Mock mode produces no 8-K filings (see comment inside).
     async def get_8k(self, ticker: str, since: datetime) -> list[FilingEvent]:
         # Deliberately empty. Emitting mock 8-Ks would change catalyst and alert
         # counts across the existing suite; the real path is covered by the
         # SEC provider tests and by `catalyst_from_filing` unit tests instead.
         return []
 
+    # No Form 4 details in mock mode (none are listed to describe).
     async def get_form4_details(self, filing: FilingEvent):
         # Mock mode lists no Form 4 filings, so there is nothing to describe;
         # transaction details are never invented.
         return None
 
+    # Simulated periodic report filings (10-K / 10-Q).
     async def get_filings(
         self, ticker: str, since: datetime, forms: tuple[str, ...]
     ) -> list[FilingEvent]:
@@ -365,6 +384,8 @@ _MATERIAL_TERMS = (
 class MockMaterialityScorer:
     """Keyword heuristic standing in for FinBERT / an LLM call."""
 
+    # Keyword heuristic: counts bullish and bearish phrases in the text to
+    # estimate importance and direction. Used unless an AI scorer is configured.
     async def score(self, ticker: str, text: str) -> MaterialityScore:
         lowered = text.lower()
         bull = sum(term in lowered for term in _BULLISH_TERMS)
@@ -392,9 +413,12 @@ class PaperExecutionService:
     real order path by accident.
     """
 
+    # Start with no orders.
     def __init__(self) -> None:
         self.submitted: list[OrderRequest] = []
 
+    # Records the order in memory and pretends it was accepted. Nothing is
+    # ever sent to a broker.
     async def submit(self, order: OrderRequest) -> OrderReceipt:
         self.submitted.append(order)
         return OrderReceipt(

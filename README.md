@@ -8,132 +8,179 @@ The central idea is that a catalyst by itself is not necessarily actionable, and
 
 The mobile application is being developed with Dart and Flutter. The initial architecture is intended to use a Flutter client, a Python/FastAPI backend, and PostgreSQL for persistent data. Local development runs on SQLite so the project can be started without a database server. The system is organized as a modular monolith so the semester implementation remains manageable while still leaving clear extension points for later features.
 
-## Running the Application Locally
+## Running the Application
 
-These steps take a fresh clone to a running app. Everything runs offline on
-mock data — no API keys, no database server, and no Redis are required.
+Follow these steps after cloning the repository. You will need **two terminals**: one runs the backend server (Python), and the other runs the app (Flutter).
+
+> **The app starts on mock (simulated) data.** A fresh clone has no API keys, so every data provider (stock prices, news, earnings, SEC filings) falls back to a built-in simulator that generates realistic but **fake** numbers. Everything works and every screen fills in, but the prices are not real. Pages that show simulated data say so with a "Simulated data" label. To use live market data, see [Connecting real data APIs](#connecting-real-data-apis-optional) below.
 
 ### Prerequisites
 
 | Tool | Version | Notes |
 |---|---|---|
-| Python | 3.11–3.14 | Backend. All dependencies ship prebuilt wheels, so no compiler is needed. |
-| Flutter SDK | Dart SDK ^3.9.0 | Run `flutter doctor` and resolve anything it flags for your target platform. |
-| Desktop toolchain | — | For Windows desktop, Visual Studio with the "Desktop development with C++" workload. Android Studio / Xcode for the mobile targets. |
+| Git | any | To clone the repository. |
+| Python | 3.11 – 3.14 | Runs the backend. Check with `python --version`. |
+| Flutter SDK | 3.x (Dart ^3.9) | Runs the app. Install from <https://docs.flutter.dev/get-started/install>, then run `flutter doctor` and fix anything it flags. |
+| Desktop toolchain | — | **Windows:** Visual Studio 2022 with the "Desktop development with C++" workload (needed by `flutter run -d windows`). **macOS:** Xcode. Android/iOS need Android Studio or Xcode. |
 
-### 1. Start the backend
+No database server, Redis, or Docker is needed. The backend stores everything in a local SQLite file (`backend/confluence.db`), which it creates automatically the first time it runs.
+
+### Step 1: Clone the repository
+
+```bash
+git clone <repository-url>
+cd CMPE-137---Project      # or whatever the cloned folder is called
+```
+
+### Step 2: Start the backend (terminal 1)
 
 ```bash
 cd backend
 python -m venv .venv
 ```
 
-Activate the environment — `.venv\Scripts\activate` on Windows, or
-`source .venv/bin/activate` on macOS and Linux — then:
+Activate the virtual environment:
+
+| OS | Command |
+|---|---|
+| Windows (PowerShell) | `.venv\Scripts\Activate.ps1` |
+| Windows (Command Prompt) | `.venv\Scripts\activate.bat` |
+| macOS / Linux | `source .venv/bin/activate` |
+
+> If PowerShell refuses with "running scripts is disabled", run `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned` once, then activate again.
+
+Install the dependencies and start the server:
 
 ```bash
 pip install -r requirements.txt
 uvicorn app.main:app --reload
 ```
 
-The API is now on <http://127.0.0.1:8000>, with interactive docs at
-<http://127.0.0.1:8000/docs>.
+The backend is running when you see `Uvicorn running on http://127.0.0.1:8000`. To check it, open <http://127.0.0.1:8000/health> in a browser. With no keys configured, every provider reports `"mock"`:
 
-With no `.env` present the service runs on SQLite, an in-memory catalyst-window
-store, and mock data providers. `GET /health` reports which implementation is
-live for each provider, so mock-vs-real is never a guess. The pipeline begins
-cycling immediately and logs one line per cycle:
-
-```text
-cycle: tickers=6 fetches=6 catalysts=8 evals=8 alerts=8 pushed=0
+```json
+{"status":"ok","services":{"market_data":"mock","options_flow":"mock","fundamentals":"mock","filings":"mock","materiality":"mock","execution":"paper_mock"}}
 ```
 
-Leave this terminal running.
+Interactive API documentation is at <http://127.0.0.1:8000/docs>. **Leave this terminal running.**
 
-### 2. Run the Flutter client
+> **Always start the backend from inside the `backend/` folder.** Both the database file and the optional `.env` settings file are read from the current folder.
 
-In a second terminal:
+### Step 3: Run the Flutter app (terminal 2)
+
+Open a second terminal in the repository root:
 
 ```bash
 cd frontend
 flutter pub get
-flutter devices          # confirm your target is listed
-flutter run -d windows   # or: chrome, macos, linux, or an emulator id
+flutter run -d windows     # or: -d macos, -d linux, -d chrome
 ```
 
-The `-d` flag takes a **device id** — the middle column of `flutter devices` —
-not a path. On Windows, note that tab-completing `windows` expands to the
-`windows/` directory and fails with "No supported devices found"; type it
-without completion or quote it.
+The first build takes a few minutes, and later runs are faster. Run `flutter devices` to see which targets are available on your machine.
 
-### 3. Point the client at the backend
+> On Windows, type `windows` in full. Tab-completion turns it into the `windows/` folder, and the run fails with "No supported devices found".
 
-The API base URL defaults to `http://127.0.0.1:8000`, which is correct for
-desktop and web targets running on the same machine. Other targets cannot reach
-`127.0.0.1`, so override it at launch:
+The app connects to `http://127.0.0.1:8000` by default. That works for desktop and Chrome on the same computer. An Android emulator or a phone can't reach `127.0.0.1`, so pass the address explicitly:
 
 ```bash
-# Android emulator — the host machine is 10.0.2.2 from inside the emulator
-flutter run --dart-define=CONFLUENCE_API=http://10.0.2.2:8000
-
-# Physical device on the same Wi-Fi — use the host machine's LAN IP
-flutter run --dart-define=CONFLUENCE_API=http://192.168.1.20:8000
+flutter run --dart-define=CONFLUENCE_API=http://10.0.2.2:8000       # Android emulator
+flutter run --dart-define=CONFLUENCE_API=http://192.168.1.20:8000   # phone on the same Wi-Fi (use your computer's IP)
 ```
 
-### 4. Sign in and walk the feature set
+### Step 4: Use the app
 
-Register an account from the login screen — accounts are local to your SQLite
-file; use a valid email and a password of at least eight characters. Then:
+1. On the sign-in screen, click **Need an account? Register**. Enter any email address and a password of at least 8 characters. Accounts are stored only in your local database.
+2. A short welcome guide explains the terms the app uses. Tick the acknowledgement to continue.
+3. Go to **Watchlist** and add a few tickers (for example `AAPL`, `NVDA`, `TSLA`). Everything else in the app is built around the stocks on your watchlist.
+4. Explore the pages:
+   - **Dashboard:** market briefing, items that need attention, and a Bullish / Bearish / Neutral outlook card for each stock (next day, week and month).
+   - **Discover:** scans a fixed list of 45 large US stocks.
+   - **News & Filings:** company news and SEC filings for your stocks.
+   - **Rules & Strategies:** create, edit, activate and delete the technical rule sets that confirm alerts.
+   - **Backtest:** replay the active rule set over historical price bars.
+   - **Settings:** shows which data source each feature is using.
 
-1. **Watchlist** — add a few tickers. The pipeline only evaluates tickers
-   someone is watching, so an empty watchlist produces no alerts.
-2. **Rules** — choose **Create rule set**, enter a name, choose AND/OR, and
-   configure ORB minutes/threshold percentage, EMA fast/slow periods, volume
-   lookback/multiple, and VWAP lookback. Each rule has an enable switch. Keep
-   **Make active** on to use it immediately, or turn it off to save for later.
-   **Use this** activates a saved profile. Names cannot be blank; enable at
-   least one rule. All numeric values must be positive (periods are whole
-   numbers), and fast EMA must be below slow EMA. Disabled rules retain their
-   configuration and must also have valid values.
-3. **Dashboard** — confirmed alerts land here. New alerts arrive over a
-   WebSocket without a refresh.
-4. **Backtest** — replay the active rule set over historical bars. The
-   backtester shares one rule evaluator with the live engine and sees only bars
-   up to the evaluated index, so results are not inflated by look-ahead.
+Confirmed alerts are produced by a background loop that runs every 60 seconds. With live data, alerts only fire while the US market is open (Mon–Fri, 9:30 am – 4:00 pm Eastern). Outlook cards work at any time because they use the last completed trading day.
 
-Alerts appear on the next pipeline cycle after a ticker is added, so expect up
-to a one-minute delay before the dashboard fills in. `POLL_INTERVAL_SECONDS` in
-`.env` shortens the cycle if you would rather not wait.
-
-### Verifying without the UI
+### Running the tests (optional)
 
 ```bash
-cd backend
-python -m app.demo    # run the pipeline offline and print the result
-python -m pytest      # pipeline, API integration, and audit regressions
-python -m pytest tests/test_api.py  # isolated temporary SQLite databases
-```
+# Backend (from backend/, with the virtual environment active)
+python -m pytest
 
-```bash
-cd frontend
-flutter pub get
+# Frontend (from frontend/)
 flutter analyze
 flutter test
 ```
 
-### What you are actually seeing
+The tests run fully offline. They use temporary databases and fake providers, and never touch `confluence.db` or the network.
 
-Backend tests exercise real FastAPI routes in-process with temporary databases
-and mock providers. They do not start the polling worker or touch your local
-`confluence.db`; network connections are blocked during tests. Flutter tests
-use fake HTTP and socket transports. See the [backend](backend/README.md) and
-[frontend](frontend/README.md) READMEs for details.
+You can also run the alert pipeline once in the terminal without the app:
 
-Every data provider is a mock. `app/services/real.py` raises `ServiceNotWired`,
-so no live market data, options flow, filings, or AI materiality scoring is
-involved regardless of which keys are set. Broker execution records intent and
-contacts nothing. The alerts in the dashboard are generated from synthetic
-market data — the end-to-end workflow is real, the numbers are not.
+```bash
+python -m app.demo     # from backend/
+```
+
+### Resetting to a fresh install
+
+Stop the backend (Ctrl+C) and delete `backend/confluence.db`. A new, empty database is created the next time the backend starts.
+
+## Connecting Real Data APIs (optional)
+
+Each data source switches from mock to live **on its own**, as soon as its key is present, so you can connect one, some, or all of them. Everything you don't configure stays on mock data.
+
+### Step 1: Create your settings file
+
+From the `backend/` folder, copy the example file to `.env`:
+
+```bash
+cp .env.example .env          # macOS / Linux
+copy .env.example .env        # Windows
+```
+
+`.env` holds your private keys. It is listed in `.gitignore`, so **never commit it** or share it.
+
+### Step 2: Get the keys and add them to `backend/.env`
+
+All of these have a free tier.
+
+| Provider | What it powers in the app | Where to get the key | Lines to set in `.env` |
+|---|---|---|---|
+| **Alpaca** (market data) | Stock prices and price history (charts, outlook scores, backtests, Discover), plus ticker search and some news | Sign up at <https://app.alpaca.markets>. Choose **Paper Trading** (free, no money involved), then **API Keys → Generate New Key**. The secret is shown **only once**, so copy it straight away. | `ALPACA_API_KEY=your-key-id`<br>`ALPACA_API_SECRET=your-secret` |
+| **Finnhub** (fundamentals) | Company news, company profile, earnings dates and earnings surprises | Sign up at <https://finnhub.io/register>. The key is on your dashboard at <https://finnhub.io/dashboard>. | `FINNHUB_API_KEY=your-key` |
+| **SEC EDGAR** (filings) | Official SEC filings (8-K, 10-K, 10-Q, Form 4 insider trades, 13D/G) | **No key needed.** The SEC only asks that every request identify who is making it, with a contact email. | `ENABLE_REAL_FILINGS=true`<br>`SEC_EDGAR_USER_AGENT=YourAppName/1.0 (your-email@example.com)` |
+
+**Alpaca needs both the key and the secret.** With only one of them set, it stays on mock data.
+
+Leave these at their defaults:
+
+| Setting | Why |
+|---|---|
+| `UNUSUAL_WHALES_API_KEY` | Options flow is not implemented yet (it is a paid service). **Keep this empty**, so options flow stays on the simulator. |
+| `MATERIALITY_BACKEND=mock` | Uses a built-in heuristic to judge how important each news item or filing is. Optionally, `claude` (needs `ANTHROPIC_API_KEY` and `pip install anthropic`) or `finbert` (needs `pip install transformers torch`) swaps in an AI model. |
+| `SERVICE_MODE=auto` | Uses a real provider whenever its key is set. Set it to `mock` to force simulated data even when keys are present. |
+
+### Step 3: Restart the backend and confirm
+
+Stop the backend with Ctrl+C and start it again from `backend/`:
+
+```bash
+uvicorn app.main:app --reload
+```
+
+`.env` is only read at startup, so the restart is required.
+
+Open <http://127.0.0.1:8000/health>. Each provider you connected now shows its real name instead of `mock`:
+
+```json
+"market_data":"alpaca", "fundamentals":"finnhub", "filings":"sec_edgar"
+```
+
+In the app, the **Settings** page lists the source for each feature, and the "Simulated data" labels disappear from the pages that now use live data.
+
+**Limits of the free tiers:**
+- Alpaca's free plan gives prices from a single exchange (IEX), and the app deliberately reads them about 16 minutes late to stay inside the free plan's rules. The app shows a "delayed" notice.
+- Free plans are rate-limited (Alpaca allows 200 requests per minute). The backend caches responses so normal use stays within these limits.
 
 ## Development Methodology
 
@@ -752,18 +799,28 @@ A smaller complete workflow is preferred over a larger collection of disconnecte
 
 ## Current Status
 
-On the development branches above, the Flutter client under `frontend/` and
-FastAPI service under `backend/` run the watchlist → catalyst → technical
-confirmation → alert workflow on mock data. The UI supports registration/login,
-watchlists, creating and activating saved rule profiles, filtered alerts, and
-backtests. API integration tests exercise real routes with isolated databases.
+The Flutter client (`frontend/`) and the FastAPI service (`backend/`) implement the full watchlist → catalyst → technical confirmation → alert workflow, plus these features:
 
-Alpaca (bars and news), SEC EDGAR (Form 4 and 8-K) and Finnhub (earnings) are
-wired to live APIs behind the existing provider interfaces; set credentials in
-`backend/.env` and `GET /health` reports which are active. Unusual Whales
-options flow, broker execution, a trained ranker, and Firebase/APNs
-notifications remain unimplemented. Outcome rows are created,
-but later outcome-price collection is not wired. Editing or deleting saved
-profiles in Flutter is still follow-up work (the API supports deleting inactive
-profiles). See [architecture limitations](docs/ARCHITECTURE.md#audit-boundaries)
-before running multiple backend workers or treating demo results as live data.
+- Dashboard outlooks with transparent factor scoring and historical reliability
+- Discover scanner
+- News and SEC filing feeds
+- Saved rule sets (create, edit, activate, delete)
+- Backtesting
+- Onboarding guide
+
+Real-data providers available:
+
+- Alpaca: prices, bars, news and symbol search
+- Finnhub: news, profiles and earnings
+- SEC EDGAR: filings and Form 4 insider trades
+
+Each is connected through `backend/.env`, and every provider falls back to mock data when it isn't configured. `GET /health` reports which providers are live.
+
+Not implemented yet:
+
+- Unusual Whales options flow (simulated)
+- Broker execution (paper mock only, never places orders)
+- A trained ranking model (a transparent heuristic is used instead)
+- Push notifications (alerts arrive in-app over a WebSocket)
+
+See [architecture limitations](docs/ARCHITECTURE.md#audit-boundaries) before running multiple backend workers.

@@ -10,6 +10,9 @@ import '../state/app_state.dart';
 /// class suffix ("BRK.B"). Used only when search has no suggestion to offer.
 final _tickerPattern = RegExp(r'^[A-Z][A-Z0-9]{0,6}([.\-][A-Z0-9]{1,3})?$');
 
+/// The Watchlist page: a search box with company-name autocomplete, and the
+/// list of watched tickers with a remove button each. Every other page is
+/// driven by this list.
 class WatchlistScreen extends StatefulWidget {
   const WatchlistScreen({
     super.key,
@@ -45,6 +48,8 @@ class _WatchlistScreenState extends State<WatchlistScreen> {
     super.dispose();
   }
 
+  /// Supplies autocomplete suggestions for the typed text: waits for the
+  /// user to pause, then asks the backend's symbol search.
   Future<Iterable<SymbolMatch>> _buildOptions(TextEditingValue value) async {
     final query = value.text.trim();
     final version = ++_queryVersion;
@@ -82,6 +87,7 @@ class _WatchlistScreenState extends State<WatchlistScreen> {
     return null;
   }
 
+  /// Adds [ticker] through AppState and clears the search box.
   Future<void> _add(String ticker) async {
     _queryVersion++; // drop any in-flight search for the old text
     await widget.state.addTicker(ticker);
@@ -90,6 +96,7 @@ class _WatchlistScreenState extends State<WatchlistScreen> {
     _optionsQuery = '';
   }
 
+  /// Enter / Add button: work out which ticker was meant, then add it.
   Future<void> _submit() async {
     final ticker = await _resolve(_controller.text);
     if (ticker != null) await _add(ticker);
@@ -184,6 +191,8 @@ class _WatchlistScreenState extends State<WatchlistScreen> {
     );
   }
 
+  /// The search box plus its dropdown of suggestions (ticker, company name,
+  /// exchange), with the matching part of each suggestion in bold.
   Widget _searchField(ThemeData theme) {
     return LayoutBuilder(
       builder: (context, constraints) => RawAutocomplete<SymbolMatch>(

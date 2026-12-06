@@ -52,16 +52,21 @@ OPTIONS_PREMIUM_SATURATION_USD = 1_000_000.0
 MIN_MATERIALITY = 0.25
 
 
+# Scales a raw size into 0..1 (e.g. a surprise of half the ceiling -> 0.5).
 def _saturate(value: float, ceiling: float) -> float:
     if ceiling <= 0:
         return 0.0
     return round(min(abs(value) / ceiling, 1.0), 4)
 
 
+# When this catalyst's confirmation window closes (30 min for options flow,
+# 60 for earnings, 90 for news, 120 for 8-Ks, 24 h for insider trades).
 def _window_for(catalyst_type: CatalystType, start: datetime) -> datetime:
     return start + WINDOW_DURATIONS[catalyst_type]
 
 
+# Earnings beat -> bullish catalyst, miss -> bearish; magnitude grows with
+# the size of the surprise.
 def catalyst_from_earnings(surprise: EarningsSurprise) -> Catalyst:
     pct = surprise.surprise_pct
     direction = Direction.BULLISH if pct >= 0 else Direction.BEARISH
@@ -89,6 +94,8 @@ def catalyst_from_earnings(surprise: EarningsSurprise) -> Catalyst:
     )
 
 
+# Insider buy -> bullish, insider sell -> bearish; magnitude grows with
+# the dollar value of the trade.
 def catalyst_from_insider(txn: InsiderTransaction, source: CatalystSource) -> Catalyst:
     catalyst_type = (
         CatalystType.INSIDER_BUY if txn.is_purchase else CatalystType.INSIDER_SELL
@@ -116,6 +123,7 @@ def catalyst_from_insider(txn: InsiderTransaction, source: CatalystSource) -> Ca
     )
 
 
+# Unusual options trade -> catalyst in the direction of the bet.
 def catalyst_from_options_flow(event: OptionsFlowEvent) -> Catalyst:
     now = utcnow()
     return Catalyst(
@@ -244,6 +252,7 @@ async def detect_catalysts(
         return_exceptions=True,
     )
 
+    # A provider's result, or [] if that provider raised an error.
     def _ok(result, label: str) -> list:
         if isinstance(result, BaseException):
             # One provider failing must not lose the others' catalysts.

@@ -16,18 +16,24 @@ import '../models/market_session.dart';
 import '../models/news.dart';
 import '../models/outlook.dart';
 
+/// Thrown when the backend returns an error. [message] is the server's
+/// explanation (or a generic one) and is safe to show to the user.
 class ApiException implements Exception {
   ApiException(this.statusCode, this.message);
 
   final int statusCode;
   final String message;
 
+  /// True when the session expired or the token is invalid.
   bool get isUnauthorized => statusCode == 401;
 
   @override
   String toString() => 'ApiException($statusCode): $message';
 }
 
+/// Thin wrapper around HTTP: one method per backend endpoint. Each method
+/// sends the request with the login token attached, checks the status code,
+/// and converts the JSON reply into model objects.
 class ApiClient {
   ApiClient({required this.baseUrl, http.Client? httpClient})
     : _http = httpClient ?? http.Client();
@@ -36,7 +42,10 @@ class ApiClient {
   final String baseUrl;
   final http.Client _http;
 
+  /// Login token (a JWT) sent with every request once signed in.
   String? _token;
+  /// Called when the server rejects our token, so the app can return to
+  /// the sign-in screen.
   void Function()? onUnauthorized;
 
   bool get isAuthenticated => _token != null;
@@ -44,11 +53,14 @@ class ApiClient {
   /// Bearer token from login/register. Cleared on 401.
   set token(String? value) => _token = value;
 
+  /// Headers for every request: JSON body, plus the token when signed in.
   Map<String, String> get _headers => {
     'Content-Type': 'application/json',
     if (_token != null) 'Authorization': 'Bearer $_token',
   };
 
+  /// Builds a full URL from [path] and optional query parameters (lists
+  /// become repeated parameters, e.g. ?forms=8-K&forms=10-K).
   Uri _uri(String path, [Map<String, dynamic>? query]) {
     final normalised = query?.map(
       (key, value) => MapEntry(
@@ -59,6 +71,9 @@ class ApiClient {
     return Uri.parse('$baseUrl$path').replace(queryParameters: normalised);
   }
 
+  /// Returns the decoded JSON body for a 2xx response. Otherwise throws an
+  /// [ApiException] with the server's error detail; a 401 also clears the
+  /// token and triggers [onUnauthorized].
   dynamic _decode(http.Response response) {
     if (response.statusCode >= 200 && response.statusCode < 300) {
       if (response.body.isEmpty) return null;
@@ -93,6 +108,7 @@ class ApiClient {
 
   // ------------------------------------------------------------------ auth --
 
+  /// Creates an account and stores the returned login token.
   Future<String> register(String email, String password) async {
     final body = _decode(
       await _http.post(
@@ -104,6 +120,7 @@ class ApiClient {
     return _token = body['access_token'] as String;
   }
 
+  /// Signs in and stores the returned login token.
   Future<String> login(String email, String password) async {
     final body = _decode(
       await _http.post(
@@ -115,6 +132,7 @@ class ApiClient {
     return _token = body['access_token'] as String;
   }
 
+  /// Forgets the token (the server keeps no session to end).
   void logout() => _token = null;
 
   // ---------------------------------------------------------------- alerts --
@@ -152,6 +170,7 @@ class ApiClient {
 
   // ------------------------------------------------------------- watchlist --
 
+  /// The user's watchlist.
   Future<List<WatchlistItem>> fetchWatchlist() async {
     final body = _decode(
       await _http.get(_uri('/watchlist'), headers: _headers),
@@ -161,6 +180,7 @@ class ApiClient {
         .toList();
   }
 
+  /// Adds [ticker] to the watchlist.
   Future<WatchlistItem> addTicker(String ticker, {String? sector}) async {
     final body = _decode(
       await _http.post(
@@ -172,6 +192,7 @@ class ApiClient {
     return WatchlistItem.fromJson(body as Map<String, dynamic>);
   }
 
+  /// Removes [ticker] from the watchlist.
   Future<void> removeTicker(String ticker) async {
     _decode(await _http.delete(_uri('/watchlist/$ticker'), headers: _headers));
   }
@@ -191,6 +212,7 @@ class ApiClient {
 
   // ------------------------------------------------------------- rule sets --
 
+  /// The user's saved rule sets.
   Future<List<RuleSet>> fetchRuleSets() async {
     final body = _decode(
       await _http.get(_uri('/rule-sets'), headers: _headers),
@@ -200,6 +222,7 @@ class ApiClient {
         .toList();
   }
 
+  /// Makes rule set [id] the active one (the others become inactive).
   Future<RuleSet> activateRuleSet(int id) async {
     final body = _decode(
       await _http.post(_uri('/rule-sets/$id/activate'), headers: _headers),
@@ -207,6 +230,7 @@ class ApiClient {
     return RuleSet.fromJson(body as Map<String, dynamic>);
   }
 
+  /// Saves a new rule set.
   Future<RuleSet> createRuleSet({
     required String name,
     required String combinator,
@@ -228,8 +252,37 @@ class ApiClient {
     return RuleSet.fromJson(body as Map<String, dynamic>);
   }
 
+  /// Replaces a saved profile's name, combinator and rules. Activation is
+  /// unchanged; use [activateRuleSet] for that.
+  Future<RuleSet> updateRuleSet({
+    required int id,
+    required String name,
+    required String combinator,
+    required List<RuleSpec> rules,
+  }) async {
+    final body = _decode(
+      await _http.put(
+        _uri('/rule-sets/$id'),
+        headers: _headers,
+        body: jsonEncode({
+          'name': name.trim(),
+          'combinator': combinator,
+          'rules': rules.map((rule) => rule.toJson()).toList(),
+        }),
+      ),
+    );
+    return RuleSet.fromJson(body as Map<String, dynamic>);
+  }
+
+  /// The server refuses (409) to delete the active profile.
+  Future<void> deleteRuleSet(int id) async {
+    _decode(await _http.delete(_uri('/rule-sets/$id'), headers: _headers));
+  }
+
   // -------------------------------------------------------------- backtest --
 
+  /// Replays rule set [ruleSetId] over recent price bars for [ticker] and
+  /// returns the raw result (signal count, hit rate, average move, signals).
   Future<Map<String, dynamic>> backtest({
     required String ticker,
     required int ruleSetId,
@@ -279,6 +332,7 @@ class ApiClient {
         .toList();
   }
 
+  /// Market overview tiles on their own (S&P 500, Nasdaq ...).
   Future<List<MarketIndicator>> fetchOverview() async {
     final body = _decode(
       await _http.get(_uri('/market/overview'), headers: _headers),
@@ -347,6 +401,7 @@ class ApiClient {
 
   // ----------------------------------------------------------- preferences --
 
+  /// Whether this user has already acknowledged the welcome guide.
   Future<bool> fetchOnboardingCompleted() async {
     final body = _decode(
       await _http.get(_uri('/auth/me/preferences'), headers: _headers),
@@ -354,6 +409,7 @@ class ApiClient {
     return (body as Map<String, dynamic>)['onboarding_completed'] == true;
   }
 
+  /// Records that the user acknowledged the welcome guide.
   Future<void> setOnboardingCompleted(bool completed) async {
     _decode(
       await _http.put(
@@ -366,10 +422,12 @@ class ApiClient {
 
   // ---------------------------------------------------------------- system --
 
+  /// Server health, including which data provider is live for each service.
   Future<Map<String, dynamic>> health() async {
     final body = _decode(await _http.get(_uri('/health')));
     return body as Map<String, dynamic>;
   }
 
+  /// Closes the underlying HTTP connection pool.
   void dispose() => _http.close();
 }

@@ -9,21 +9,25 @@ import '../core/theme.dart';
 import '../models/outlook.dart';
 import '../state/app_state.dart';
 
-const _neutralColor = Color(0xFF94A3B8);
-const warningColor = Color(0xFFF59E0B);
+// Colours used across the outlook widgets (defined centrally in theme.dart).
+const _neutralColor = AppColors.neutral;
+const warningColor = AppColors.warning;
 
+/// Green for bullish, red for bearish, grey for neutral.
 Color leanColor(Lean lean) => switch (lean) {
   Lean.bullish => AppColors.bullish,
   Lean.bearish => AppColors.bearish,
   Lean.neutral => _neutralColor,
 };
 
+/// Up, down or flat arrow for a direction.
 IconData leanIcon(Lean lean) => switch (lean) {
   Lean.bullish => Icons.trending_up,
   Lean.bearish => Icons.trending_down,
   Lean.neutral => Icons.trending_flat,
 };
 
+// Tooltip texts that explain the numbers on the cards in plain language.
 const scoreExplanation =
     'The score runs from -100 (strongly bearish) to +100 (strongly bullish) '
     'and weighs every factor. It is not a probability: +60 does not mean a 60% '
@@ -40,6 +44,7 @@ const reliabilityExplanation =
     'often the price moved that way on a typical day. It accounts for sample '
     'size. Past results do not guarantee future results.';
 
+/// Score with an explicit sign, e.g. "+42" or "-17".
 String formatScore(int score) => score > 0 ? '+$score' : '$score';
 
 /// Bullish / Bearish / Neutral as colour plus an arrow plus a word, never
@@ -170,6 +175,9 @@ class ScoreBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // Colour follows the sign; the bar's length is |score| / 100 of half the
+    // width, drawn rightwards from the centre for positive scores and
+    // leftwards for negative ones.
     final lean = score > 0
         ? Lean.bullish
         : score < 0
@@ -250,6 +258,7 @@ class Sparkline extends StatelessWidget {
   }
 }
 
+/// Draws the sparkline directly on a canvas.
 class _SparklinePainter extends CustomPainter {
   _SparklinePainter(this.values, this.color);
 
@@ -258,24 +267,44 @@ class _SparklinePainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
+    // Scale the prices so the lowest sits at the bottom and the highest at
+    // the top. `span` can't be zero (a flat line would divide by zero).
     final low = values.reduce((a, b) => a < b ? a : b);
     final high = values.reduce((a, b) => a > b ? a : b);
     final span = high - low == 0 ? 1.0 : high - low;
+    // One point per price, spread evenly across the width.
     final path = Path();
     for (var i = 0; i < values.length; i++) {
       final x = size.width * i / (values.length - 1);
       final y = size.height - (values[i] - low) / span * (size.height - 2) - 1;
       i == 0 ? path.moveTo(x, y) : path.lineTo(x, y);
     }
+    // A soft fade under the line, then the line itself.
+    final area = Path.from(path)
+      ..lineTo(size.width, size.height)
+      ..lineTo(0, size.height)
+      ..close();
+    canvas.drawPath(
+      area,
+      Paint()
+        ..shader = LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [color.withValues(alpha: 0.18), color.withValues(alpha: 0)],
+        ).createShader(Offset.zero & size),
+    );
     canvas.drawPath(
       path,
       Paint()
         ..color = color
-        ..strokeWidth = 1.6
+        ..strokeWidth = 1.8
+        ..strokeCap = StrokeCap.round
+        ..strokeJoin = StrokeJoin.round
         ..style = PaintingStyle.stroke,
     );
   }
 
+  // Only repaint when the data or colour actually changed.
   @override
   bool shouldRepaint(_SparklinePainter old) =>
       old.values != values || old.color != color;
@@ -327,6 +356,10 @@ class WarningStrip extends StatelessWidget {
   }
 }
 
+/// The dashboard card for one watchlist stock: name, price and change,
+/// sparkline, the highlighted horizon's direction, score and reliability, a
+/// compact row for each horizon, any warnings, and a "View analysis" button.
+/// While the data loads (or after an error) a placeholder is shown instead.
 class OutlookCard extends StatelessWidget {
   const OutlookCard({
     super.key,
@@ -363,6 +396,7 @@ class OutlookCard extends StatelessWidget {
     );
   }
 
+  /// Loading spinner, or the error message with a Retry button.
   Widget _placeholder(ThemeData theme) {
     final error = entry?.error;
     return Column(
@@ -414,7 +448,10 @@ class OutlookCard extends StatelessWidget {
     );
   }
 
+  /// The full card once data has arrived.
   Widget _content(ThemeData theme, TickerOutlook data) {
+    // The horizon chosen in the dashboard filters is shown large; the
+    // others appear as compact rows underneath.
     final focus = data.horizon(focusHorizon) ?? data.horizons.firstOrNull;
     final muted = theme.colorScheme.onSurfaceVariant;
     final small = theme.textTheme.labelSmall?.copyWith(color: muted);
@@ -544,6 +581,7 @@ class OutlookCard extends StatelessWidget {
   }
 }
 
+/// One compact line on the card: horizon name, direction pill and score.
 class _HorizonRow extends StatelessWidget {
   const _HorizonRow({required this.horizon});
 

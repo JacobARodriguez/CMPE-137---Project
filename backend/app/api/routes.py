@@ -37,6 +37,7 @@ from app.schemas import (
     RegisterRequest,
     RuleSetCreate,
     RuleSetResponse,
+    RuleSetUpdate,
     RuleSpecPayload,
     TokenResponse,
     UserResponse,
@@ -55,6 +56,8 @@ logger = logging.getLogger(__name__)
 auth_router = APIRouter(prefix="/auth", tags=["auth"])
 
 
+# POST /auth/register: create an account (with a default rule set) and
+# return a login token.
 @auth_router.post("/register", response_model=TokenResponse, status_code=201)
 async def register(
     body: RegisterRequest,
@@ -88,6 +91,7 @@ async def register(
     )
 
 
+# POST /auth/login: check the password and return a login token.
 @auth_router.post("/login", response_model=TokenResponse)
 async def login(
     body: LoginRequest,
@@ -104,11 +108,13 @@ async def login(
     )
 
 
+# GET /auth/me: the signed-in user.
 @auth_router.get("/me", response_model=UserResponse)
 async def me(user: User = Depends(get_current_user)) -> UserResponse:
     return UserResponse(id=user.id, email=user.email, created_at=user.created_at)
 
 
+# GET /auth/me/preferences: per-user settings (onboarding status).
 @auth_router.get("/me/preferences", response_model=PreferencesResponse)
 async def get_preferences(
     user: User = Depends(get_current_user),
@@ -120,6 +126,7 @@ async def get_preferences(
     )
 
 
+# PUT /auth/me/preferences: save per-user settings.
 @auth_router.put("/me/preferences", response_model=PreferencesResponse)
 async def update_preferences(
     body: PreferencesUpdate,
@@ -140,6 +147,7 @@ async def update_preferences(
 watchlist_router = APIRouter(prefix="/watchlist", tags=["watchlist"])
 
 
+# GET /watchlist: the user's watched tickers.
 @watchlist_router.get("", response_model=list[WatchlistItemResponse])
 async def list_watchlist(
     user: User = Depends(get_current_user),
@@ -158,6 +166,7 @@ async def list_watchlist(
     ]
 
 
+# POST /watchlist: add a ticker (validated and normalised).
 @watchlist_router.post("", response_model=WatchlistItemResponse, status_code=201)
 async def add_to_watchlist(
     body: WatchlistItemCreate,
@@ -182,6 +191,7 @@ async def add_to_watchlist(
     )
 
 
+# DELETE /watchlist/{ticker}: stop watching a ticker.
 @watchlist_router.delete("/{ticker}", status_code=204)
 async def remove_from_watchlist(
     ticker: str,
@@ -204,6 +214,7 @@ async def remove_from_watchlist(
 rules_router = APIRouter(prefix="/rule-sets", tags=["rule-sets"])
 
 
+# Converts a database rule-set row into its API response shape.
 def _rule_set_to_response(row: RuleSetRow) -> RuleSetResponse:
     return RuleSetResponse(
         id=row.id,
@@ -218,6 +229,7 @@ def _rule_set_to_response(row: RuleSetRow) -> RuleSetResponse:
     )
 
 
+# GET /rule-sets: the user's saved rule sets.
 @rules_router.get("", response_model=list[RuleSetResponse])
 async def list_rule_sets(
     user: User = Depends(get_current_user),
@@ -229,6 +241,7 @@ async def list_rule_sets(
     return [_rule_set_to_response(r) for r in rows]
 
 
+# POST /rule-sets: save a new rule set (optionally making it active).
 @rules_router.post("", response_model=RuleSetResponse, status_code=201)
 async def create_rule_set(
     body: RuleSetCreate,
@@ -260,6 +273,36 @@ async def create_rule_set(
     return _rule_set_to_response(row)
 
 
+# PUT /rule-sets/{id}: replace a rule set's name, AND/OR and rules.
+@rules_router.put("/{rule_set_id}", response_model=RuleSetResponse)
+async def update_rule_set(
+    rule_set_id: int,
+    body: RuleSetUpdate,
+    user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+) -> RuleSetResponse:
+    target = await session.scalar(
+        select(RuleSetRow).where(
+            RuleSetRow.id == rule_set_id, RuleSetRow.user_id == user.id
+        )
+    )
+    if target is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Rule set not found")
+
+    target.name = body.name
+    target.combinator = body.combinator.value
+    # delete-orphan cascade removes the old rule rows on commit.
+    target.rules = [
+        RuleRow(type=r.type.value, params=r.params, enabled=r.enabled)
+        for r in body.rules
+    ]
+    await session.commit()
+    await session.refresh(target)
+    return _rule_set_to_response(target)
+
+
+# POST /rule-sets/{id}/activate: make this the active rule set (the
+# others are deactivated, so exactly one is active).
 @rules_router.post("/{rule_set_id}/activate", response_model=RuleSetResponse)
 async def activate_rule_set(
     rule_set_id: int,
@@ -283,6 +326,7 @@ async def activate_rule_set(
     return _rule_set_to_response(target)
 
 
+# DELETE /rule-sets/{id}: delete an inactive rule set (409 if active).
 @rules_router.delete("/{rule_set_id}", status_code=204)
 async def delete_rule_set(
     rule_set_id: int,

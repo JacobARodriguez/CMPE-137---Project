@@ -11,6 +11,7 @@ enum Lean {
   const Lean(this.label);
   final String label;
 
+  /// Converts the server's "bullish"/"bearish" string; anything else is neutral.
   static Lean fromWire(String? value) => switch (value) {
     'bullish' => Lean.bullish,
     'bearish' => Lean.bearish,
@@ -18,6 +19,8 @@ enum Lean {
   };
 }
 
+/// JSON helpers: a number as double, or an ISO timestamp as DateTime (null if
+/// missing or invalid).
 double? _toDouble(Object? value) => value is num ? value.toDouble() : null;
 
 DateTime? _toDate(Object? value) =>
@@ -46,6 +49,7 @@ class OutlookWarning {
   );
 }
 
+/// Parses a JSON list of warnings (empty if missing).
 List<OutlookWarning> _warnings(Object? raw) => [
   for (final w in raw as List? ?? const [])
     OutlookWarning.fromJson(w as Map<String, dynamic>),
@@ -74,12 +78,16 @@ enum Reliability {
     Reliability.conflicting => 0,
   };
 
+  /// Converts the server's reliability string into the enum.
   static Reliability fromWire(String? v) => Reliability.values.firstWhere(
     (r) => r.name == v,
     orElse: () => Reliability.untested,
   );
 }
 
+/// One reason behind a score, e.g. "Price is 3% above its 20-day average",
+/// with how many points it added (+) or removed (-). The contributions of all
+/// factors add up to the horizon's score.
 class OutlookFactor {
   const OutlookFactor({
     required this.name,
@@ -105,6 +113,9 @@ class OutlookFactor {
   );
 }
 
+/// How similar chart setups on this stock played out historically: the hit
+/// rate, the typical-day base rate it is compared with, the sample size, and
+/// the resulting reliability label.
 class TrackRecord {
   const TrackRecord({
     required this.direction,
@@ -143,6 +154,9 @@ class TrackRecord {
   );
 }
 
+/// The reading for one horizon (next day, week or month): direction, score
+/// (-100..100), strength, the factors behind it, warnings, track record and an
+/// overall assessment.
 class HorizonOutlook {
   const HorizonOutlook({
     required this.key,
@@ -227,6 +241,7 @@ class HorizonOutlook {
   );
 }
 
+/// A recent headline used in the outlook, with its tone.
 class OutlookHeadline {
   const OutlookHeadline({
     required this.headline,
@@ -254,6 +269,7 @@ class OutlookHeadline {
       );
 }
 
+/// The next scheduled earnings report and analysts' estimates.
 class UpcomingEarnings {
   const UpcomingEarnings({
     required this.reportDate,
@@ -281,6 +297,7 @@ class UpcomingEarnings {
       );
 }
 
+/// The most recent confirmed alert for the stock, if any (last 7 days).
 class LatestAlert {
   const LatestAlert({
     required this.direction,
@@ -302,6 +319,9 @@ class LatestAlert {
   );
 }
 
+/// Everything the backend computes for one stock: price, change, sparkline
+/// data, the three horizons, headlines, upcoming earnings, the latest alert
+/// and which data providers were used.
 class TickerOutlook {
   const TickerOutlook({
     required this.ticker,
@@ -367,6 +387,7 @@ class TickerOutlook {
   /// True when any source this outlook used was synthetic mock data.
   bool get usesMockData => providers.values.contains('mock');
 
+  /// The horizon called [key] ("day", "week" or "month"), or null.
   HorizonOutlook? horizon(String key) {
     for (final h in horizons) {
       if (h.key == key) return h;

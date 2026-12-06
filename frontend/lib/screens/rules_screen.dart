@@ -1,6 +1,7 @@
 /// Saved technical rule profiles.
 ///
-/// Create profiles, inspect their rules, and switch the active profile.
+/// Create, edit and delete profiles, inspect their rules, and switch the
+/// active profile.
 library;
 
 import 'package:flutter/material.dart';
@@ -9,6 +10,8 @@ import '../models/alert.dart';
 import '../state/app_state.dart';
 import 'rule_set_editor.dart';
 
+/// The Rules & Strategies page. Shows either the list of saved rule sets or,
+/// while creating/editing, the [RuleSetEditor] in its place.
 class RulesScreen extends StatefulWidget {
   const RulesScreen({super.key, required this.state});
 
@@ -19,9 +22,57 @@ class RulesScreen extends StatefulWidget {
 }
 
 class _RulesScreenState extends State<RulesScreen> {
-  bool _creating = false;
+  // When true the editor replaces the list.
+  bool _editorOpen = false;
+
+  /// The profile open in the editor; null while creating a new one.
+  RuleSet? _editing;
   AppState get state => widget.state;
 
+  /// Opens the editor: empty for a new rule set, or filled from [ruleSet].
+  void _openEditor([RuleSet? ruleSet]) => setState(() {
+    _editorOpen = true;
+    _editing = ruleSet;
+  });
+
+  /// Returns to the list.
+  void _closeEditor() => setState(() {
+    _editorOpen = false;
+    _editing = null;
+  });
+
+  /// Asks for confirmation, then deletes the rule set. Cancel keeps it.
+  Future<void> _confirmDelete(RuleSet ruleSet) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Delete rule set?'),
+        content: Text(
+          '"${ruleSet.name}" will be removed permanently. Past alerts it '
+          'confirmed are kept.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            key: const ValueKey('confirm_delete'),
+            style: FilledButton.styleFrom(
+              backgroundColor: Theme.of(context).colorScheme.error,
+              foregroundColor: Theme.of(context).colorScheme.onError,
+            ),
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('Delete'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true) await state.deleteRuleSet(ruleSet.id);
+  }
+
+  /// One-line summary of a rule for its chip, e.g.
+  /// "Opening range breakout  (minutes=15, threshold_pct=0.1)".
   String _describe(RuleSpec rule) {
     final params = rule.params.entries
         .map((e) => '${e.key}=${e.value}')
@@ -32,10 +83,13 @@ class _RulesScreenState extends State<RulesScreen> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    if (_creating) {
+    if (_editorOpen) {
       return RuleSetEditor(
+        // A fresh form state for each profile opened.
+        key: ValueKey(_editing?.id ?? 'new'),
         state: state,
-        onClose: () => setState(() => _creating = false),
+        initial: _editing,
+        onClose: _closeEditor,
       );
     }
     return ListenableBuilder(
@@ -63,9 +117,7 @@ class _RulesScreenState extends State<RulesScreen> {
               ),
               const SizedBox(height: 16),
               FilledButton.icon(
-                onPressed: state.isAuthenticated
-                    ? () => setState(() => _creating = true)
-                    : null,
+                onPressed: state.isAuthenticated ? () => _openEditor() : null,
                 icon: const Icon(Icons.add),
                 label: const Text('Create rule set'),
               ),
@@ -94,6 +146,8 @@ class _RulesScreenState extends State<RulesScreen> {
                           ],
                         ),
                       )
+                    // One card per rule set: name, AND/OR, Active badge or
+                    // "Use this" button, Edit and Delete, then its rules.
                     : ListView.builder(
                         itemCount: ruleSets.length,
                         itemBuilder: (context, i) {
@@ -136,6 +190,28 @@ class _RulesScreenState extends State<RulesScreen> {
                                               state.activateRuleSet(rs.id),
                                           child: const Text('Use this'),
                                         ),
+                                      IconButton(
+                                        key: ValueKey('edit_rule_set_${rs.id}'),
+                                        tooltip: 'Edit',
+                                        icon: const Icon(Icons.edit_outlined),
+                                        onPressed: () => _openEditor(rs),
+                                      ),
+                                      IconButton(
+                                        key: ValueKey(
+                                          'delete_rule_set_${rs.id}',
+                                        ),
+                                        // The pipeline always needs one
+                                        // active profile; the server enforces
+                                        // this too (409).
+                                        tooltip: rs.isActive
+                                            ? 'Activate another rule set '
+                                                  'before deleting this one'
+                                            : 'Delete',
+                                        icon: const Icon(Icons.delete_outline),
+                                        onPressed: rs.isActive
+                                            ? null
+                                            : () => _confirmDelete(rs),
+                                      ),
                                     ],
                                   ),
                                   const SizedBox(height: 8),

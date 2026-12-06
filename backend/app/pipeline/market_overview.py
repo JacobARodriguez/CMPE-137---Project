@@ -35,6 +35,7 @@ INDICATORS: tuple[tuple[str, str, str, str], ...] = (
 )
 
 
+# One market overview tile (index, ETF proxy, price, daily change).
 @dataclass(frozen=True, slots=True)
 class Indicator:
     key: str
@@ -49,6 +50,7 @@ class Indicator:
     provider: str
 
 
+# Builds an overview tile from an ETF snapshot.
 def indicator_from_snapshot(
     key: str,
     name: str,
@@ -103,6 +105,7 @@ def indicator_from_snapshot(
     )
 
 
+# Loads all overview tiles at once (failures become "not available").
 async def market_overview(services, *, market_open: bool) -> list[Indicator]:
     snapshots = await asyncio.gather(
         *(services.market_data.get_snapshot(symbol) for _, _, symbol, _ in INDICATORS),

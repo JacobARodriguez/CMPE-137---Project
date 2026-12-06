@@ -26,6 +26,8 @@ _SALT_BYTES = 16
 JWT_ALGORITHM = "HS256"
 
 
+# Hashes a password with PBKDF2-SHA256 and a random salt. Only the hash
+# is stored, never the password itself.
 def hash_password(password: str) -> str:
     if not password:
         raise ValueError("password must not be empty")
@@ -48,6 +50,8 @@ def verify_password(password: str, stored: str) -> bool:
     return hmac.compare_digest(digest.hex(), hash_hex)
 
 
+# Creates a signed JWT login token for the user that expires after
+# `ttl_minutes`.
 def create_access_token(user_id: int, secret_key: str, ttl_minutes: int) -> str:
     now = datetime.now(timezone.utc)
     payload = {

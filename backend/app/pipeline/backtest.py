@@ -35,6 +35,7 @@ class BacktestSignal:
     rule_tags: list[str]
 
 
+# All signals from one backtest plus the summary numbers derived from them.
 @dataclass(slots=True)
 class BacktestResult:
     ticker: str
@@ -43,6 +44,7 @@ class BacktestResult:
     bars_tested: int
     signals: list[BacktestSignal] = field(default_factory=list)
 
+    # How many times the rule set fired.
     @property
     def signal_count(self) -> int:
         return len(self.signals)
@@ -62,6 +64,7 @@ class BacktestResult:
             return 0.0
         return round(sum(s.move_pct for s in self.signals) / len(self.signals), 4)
 
+    # The result as a JSON-ready dictionary for the API.
     def to_dict(self) -> dict:
         return {
             "ticker": self.ticker,

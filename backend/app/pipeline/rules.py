@@ -31,6 +31,7 @@ from app.pipeline.indicators import average_volume, ema, opening_range, vwap
 from app.rule_parameters import RULE_DEFAULTS, validate_parameters
 
 
+# A rule parameter, or its default if the rule set did not set it.
 def _param(spec: RuleSpec, key: str):
     return spec.params.get(key, RULE_DEFAULTS[spec.type][key])
 
@@ -212,6 +213,7 @@ def evaluate_rule_set(
     return ConfirmationResult(confirmed, tuple(hits), visible[-1].ts)
 
 
+# The time of the bar being evaluated (or now if there are no bars).
 def _now_of(bars: Sequence[Bar], index: int | None):
     from app.domain import utcnow
 

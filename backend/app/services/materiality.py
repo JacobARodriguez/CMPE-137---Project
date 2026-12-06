@@ -58,6 +58,7 @@ class _MaterialityOutput(BaseModel):
     rationale: str = Field(description="One sentence, under 200 characters")
 
 
+# Converts the model's structured answer into a MaterialityScore.
 def _coerce(out: _MaterialityOutput) -> MaterialityScore:
     direction = (
         Direction.BEARISH if out.direction.strip().lower() == "bearish" else Direction.BULLISH
@@ -74,6 +75,7 @@ class ClaudeMaterialityScorer:
 
     MODEL = "claude-opus-5"
 
+    # Creates the Anthropic client (only when this scorer is selected).
     def __init__(self, api_key: str | None = None) -> None:
         import anthropic  # imported lazily so the dependency stays optional
 
@@ -84,6 +86,8 @@ class ClaudeMaterialityScorer:
         )
         self._fallback = MockMaterialityScorer()
 
+    # Asks Claude to rate the text's importance (0..1) and direction, falling
+    # back to the keyword heuristic if the call fails.
     async def score(self, ticker: str, text: str) -> MaterialityScore:
         excerpt = text[:MAX_TEXT_CHARS]
         try:
@@ -131,12 +135,15 @@ class FinBertMaterialityScorer:
 
     MODEL_NAME = "ProsusAI/finbert"
 
+    # Loads the FinBERT model locally (only when this scorer is selected).
     def __init__(self) -> None:
         from transformers import pipeline  # lazy: heavy optional dependency
 
         self._pipe = pipeline("sentiment-analysis", model=self.MODEL_NAME)
         self._fallback = MockMaterialityScorer()
 
+    # Runs FinBERT sentiment on the start of the text; falls back to the
+    # keyword heuristic on any error.
     async def score(self, ticker: str, text: str) -> MaterialityScore:
         try:
             # FinBERT is a 512-token model; feed it the lede, which is where a

@@ -45,6 +45,7 @@ class AlertFilters {
       minConfidence > 0 ||
       !confirmedOnly;
 
+  /// Returns a copy with only the given fields changed.
   AlertFilters copyWith({
     List<String>? tickers,
     List<CatalystType>? catalystTypes,
@@ -110,6 +111,7 @@ class DashboardFilters {
   /// Whether any filter hides tickers. Sorting and horizon only reorder.
   bool get hidesTickers => direction != null || alertsOnly;
 
+  /// Returns a copy with only the given fields changed.
   DashboardFilters copyWith({
     String? horizon,
     Lean? direction,
@@ -126,6 +128,11 @@ class DashboardFilters {
   }
 }
 
+/// The single source of truth for the whole app. Screens read their data
+/// from here and call its methods to change things; every change calls
+/// `notifyListeners()`, which redraws the screens that are listening.
+/// It talks to the backend through [api] and receives live alerts from
+/// [socket].
 class AppState extends ChangeNotifier {
   AppState({required this.api, required this.socket}) {
     api.onUnauthorized = _expireSession;
@@ -176,14 +183,19 @@ class AppState extends ChangeNotifier {
   /// Alerts that arrived over the socket since the last manual refresh, so the
   /// UI can badge them as new.
   final Set<int> unseenAlertIds = {};
+  /// Bumped on every sign-in/sign-out. A request that finishes after the
+  /// user signed out sees a different version and drops its result, so stale
+  /// data never leaks into the next session.
   int _sessionVersion = 0;
 
+  /// The server rejected our token: sign out and explain why.
   void _expireSession() {
     _clearSession();
     errorMessage = 'Your session expired. Please sign in again.';
     notifyListeners();
   }
 
+  /// Forgets everything about the current user.
   void _clearSession() {
     _sessionVersion++;
     unawaited(socket.disconnect());
@@ -205,12 +217,16 @@ class AppState extends ChangeNotifier {
 
   // -------------------------------------------------------------- auth -----
 
+  /// Signs in. Returns true on success; on failure sets [errorMessage].
   Future<bool> login(String email, String password) =>
       _authenticate(() => api.login(email, password));
 
+  /// Creates an account and signs in. Same result as [login].
   Future<bool> register(String email, String password) =>
       _authenticate(() => api.register(email, password));
 
+  /// Shared sign-in logic: get a token, connect the alert socket, then load
+  /// the user's data.
   Future<bool> _authenticate(Future<String> Function() action) async {
     isLoading = true;
     errorMessage = null;
@@ -233,6 +249,7 @@ class AppState extends ChangeNotifier {
     }
   }
 
+  /// Signs out and returns to the sign-in screen.
   Future<void> logout() async {
     _clearSession();
     errorMessage = null;
@@ -241,6 +258,7 @@ class AppState extends ChangeNotifier {
 
   // ------------------------------------------------------------- data ------
 
+  /// Loads everything needed after sign-in.
   Future<void> refreshAll() async {
     await Future.wait([
       refreshAlerts(),
@@ -262,6 +280,7 @@ class AppState extends ChangeNotifier {
     await Future.wait([refreshAlerts(), refreshOutlooks(), refreshSummary()]);
   }
 
+  /// Loads the market overview, briefing and needs-attention list.
   Future<void> refreshSummary() async {
     final version = _sessionVersion;
     summaryLoading = true;
@@ -288,6 +307,8 @@ class AppState extends ChangeNotifier {
 
   // ----------------------------------------------------------- outlook -----
 
+  /// Reloads the outlook for every watchlist ticker (dropping entries for
+  /// tickers no longer watched).
   Future<void> refreshOutlooks() async {
     final tickers = watchlist.map((w) => w.ticker).toSet();
     outlooks = {
@@ -297,6 +318,7 @@ class AppState extends ChangeNotifier {
     await Future.wait(tickers.map(loadOutlook));
   }
 
+  /// Loads (or reloads) one ticker's outlook card.
   Future<void> loadOutlook(String ticker) async {
     final version = _sessionVersion;
     outlooks = {
@@ -334,11 +356,13 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Applies new dashboard sort/filter choices.
   void updateDashboardFilters(DashboardFilters next) {
     dashboardFilters = next;
     notifyListeners();
   }
 
+  /// Resets the dashboard filters (keeps the chosen sort).
   void clearDashboardFilters() => updateDashboardFilters(
     DashboardFilters(
       horizon: dashboardFilters.horizon,
@@ -392,6 +416,7 @@ class AppState extends ChangeNotifier {
 
   // -------------------------------------------------------- onboarding -----
 
+  /// Asks the server whether this user has completed onboarding.
   Future<void> loadPreferences() async {
     final version = _sessionVersion;
     try {
@@ -404,6 +429,7 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Records that the user acknowledged the welcome guide.
   Future<void> completeOnboarding() async {
     onboardingCompleted = true;
     notifyListeners();
@@ -426,6 +452,8 @@ class AppState extends ChangeNotifier {
   bool get hasMockProviders =>
       providerSelection.values.any((v) => v == 'mock' || v == 'paper_mock');
 
+  /// Loads which data provider is live for each service (for the Settings
+  /// page and the header's data-status chip).
   Future<void> refreshHealth() async {
     try {
       final body = await api.health();
@@ -441,6 +469,7 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Reloads confirmed alerts using the current filters.
   Future<void> refreshAlerts() async {
     final version = _sessionVersion;
     isLoading = true;
@@ -469,6 +498,7 @@ class AppState extends ChangeNotifier {
     }
   }
 
+  /// Reloads the watchlist.
   Future<void> refreshWatchlist() async {
     final version = _sessionVersion;
     try {
@@ -482,6 +512,7 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Reloads the saved rule sets. Returns false if the request failed.
   Future<bool> refreshRuleSets() async {
     final version = _sessionVersion;
     try {
@@ -500,6 +531,7 @@ class AppState extends ChangeNotifier {
     return true;
   }
 
+  /// Adds a ticker, then loads its outlook card and refreshes the summary.
   Future<void> addTicker(String ticker) async {
     final version = _sessionVersion;
     try {
@@ -527,6 +559,7 @@ class AppState extends ChangeNotifier {
     }
   }
 
+  /// Removes a ticker along with its card, alerts and attention items.
   Future<void> removeTicker(String ticker) async {
     final version = _sessionVersion;
     try {
@@ -552,6 +585,7 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Makes rule set [id] the active one used to confirm alerts.
   Future<void> activateRuleSet(int id) async {
     final version = _sessionVersion;
     try {
@@ -568,6 +602,7 @@ class AppState extends ChangeNotifier {
     }
   }
 
+  /// Saves a new rule set. Returns true on success.
   Future<bool> createRuleSet({
     required String name,
     required String combinator,
@@ -612,18 +647,83 @@ class AppState extends ChangeNotifier {
     }
   }
 
+  /// Saves changes to an existing rule set. Returns true on success.
+  Future<bool> updateRuleSet({
+    required int id,
+    required String name,
+    required String combinator,
+    required List<RuleSpec> rules,
+  }) async {
+    final version = _sessionVersion;
+    errorMessage = null;
+    try {
+      final updated = await api.updateRuleSet(
+        id: id,
+        name: name,
+        combinator: combinator,
+        rules: rules,
+      );
+      if (version != _sessionVersion) return false;
+      // Show the saved edit even if the follow-up GET fails.
+      ruleSets = [
+        for (final existing in ruleSets) existing.id == id ? updated : existing,
+      ];
+      await refreshRuleSets();
+      return version == _sessionVersion;
+    } on ApiException catch (e) {
+      if (version == _sessionVersion) errorMessage = e.message;
+      return false;
+    } on Exception {
+      if (version == _sessionVersion) {
+        errorMessage = 'Could not reach the server. Please try again.';
+      }
+      return false;
+    } finally {
+      notifyListeners();
+    }
+  }
+
+  /// Deletes an inactive rule set. Returns true on success.
+  Future<bool> deleteRuleSet(int id) async {
+    final version = _sessionVersion;
+    errorMessage = null;
+    try {
+      await api.deleteRuleSet(id);
+      if (version != _sessionVersion) return false;
+      ruleSets = ruleSets.where((r) => r.id != id).toList();
+      return true;
+    } on ApiException catch (e) {
+      if (version == _sessionVersion &&
+          (!e.isUnauthorized || isAuthenticated)) {
+        errorMessage = e.message;
+      }
+      return false;
+    } on Exception {
+      if (version == _sessionVersion) {
+        errorMessage = 'Could not reach the server. Please try again.';
+      }
+      return false;
+    } finally {
+      notifyListeners();
+    }
+  }
+
   // ----------------------------------------------------------- filters -----
 
+  /// Applies new alert filters and reloads alerts from the server.
   void updateFilters(AlertFilters next) {
     filters = next;
     notifyListeners();
     refreshAlerts();
   }
 
+  /// Removes all alert filters.
   void clearFilters() => updateFilters(const AlertFilters());
 
   // ------------------------------------------------------------ socket -----
 
+  /// Handles an alert pushed live over the WebSocket: adds it to the list
+  /// (marked as new) if it belongs to the user's watchlist and filters.
   void _onPushedAlert(Alert alert) {
     if (!isAuthenticated) return;
     // Only watchlist tickers are shown, matching the backend's /alerts rule.
@@ -642,6 +742,8 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Whether [alert] passes the current alert filters (same rules as the
+  /// server applies).
   bool _matchesFilters(Alert alert) {
     if (filters.confirmedOnly && alert.status != AlertStatus.confirmed) {
       return false;
@@ -660,6 +762,7 @@ class AppState extends ChangeNotifier {
     return true;
   }
 
+  /// Releases timers, subscriptions and network connections.
   @override
   void dispose() {
     api.onUnauthorized = null;

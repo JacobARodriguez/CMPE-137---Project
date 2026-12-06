@@ -21,6 +21,7 @@ _engine: AsyncEngine | None = None
 _session_factory: async_sessionmaker[AsyncSession] | None = None
 
 
+# The database engine, created on first use from DATABASE_URL.
 def get_engine() -> AsyncEngine:
     global _engine
     if _engine is None:
@@ -30,6 +31,7 @@ def get_engine() -> AsyncEngine:
     return _engine
 
 
+# Factory for database sessions (one per request).
 def get_session_factory() -> async_sessionmaker[AsyncSession]:
     global _session_factory
     if _session_factory is None:
@@ -58,6 +60,7 @@ async def init_db() -> None:
     logger.info("Database schema ensured")
 
 
+# Closes all database connections (on shutdown and in tests).
 async def dispose_engine() -> None:
     global _engine, _session_factory
     if _engine is not None:

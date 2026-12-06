@@ -12,6 +12,8 @@ RULE_DEFAULTS: dict[RuleType, dict] = {
 }
 
 
+# Raises ValueError if a rule's parameters are invalid: unknown names,
+# non-positive numbers, fractional periods, or fast EMA >= slow EMA.
 def validate_parameters(rule_type: RuleType, params: dict) -> None:
     defaults = RULE_DEFAULTS.get(rule_type)
     if defaults is None or not isinstance(params, dict):

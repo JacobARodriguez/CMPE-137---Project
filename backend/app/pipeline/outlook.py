@@ -109,6 +109,8 @@ DISCLAIMER = (
 # --------------------------------------------------------------- results ---
 
 
+# One named reason behind a horizon score, e.g. "20-day trend: price is 3%
+# above its 20-day average", and how many points it contributed.
 @dataclass(frozen=True, slots=True)
 class Factor:
     name: str
@@ -128,6 +130,9 @@ class Warning:
     message: str
 
 
+# Result of replaying this stock's history: when today's chart signal
+# appeared before, how often did the price move the predicted way, compared
+# with how often it moved that way on any day (the "base rate")?
 @dataclass(frozen=True, slots=True)
 class TrackRecord:
     direction: str  # what the chart signal pointed to: "bullish" | "bearish"
@@ -144,6 +149,8 @@ class TrackRecord:
     reliability: str = "insufficient"
 
 
+# The complete read for one horizon (day, week or month): score, direction,
+# strength, factors, warnings, track record and overall assessment.
 @dataclass(frozen=True, slots=True)
 class HorizonOutlook:
     key: str
@@ -168,6 +175,7 @@ class HorizonOutlook:
     warnings: list[Warning] = field(default_factory=list)
 
 
+# A recent headline with its tone, shown on the analysis page.
 @dataclass(frozen=True, slots=True)
 class Headline:
     headline: str
@@ -177,6 +185,8 @@ class Headline:
     tone: str  # "positive" | "negative" | "neutral"
 
 
+# Everything computed for one stock: price data plus the three horizons.
+# This is what GET /outlook/{ticker} returns.
 @dataclass(frozen=True, slots=True)
 class TickerOutlook:
     ticker: str
@@ -200,6 +210,8 @@ class TickerOutlook:
     industry: str = ""
 
 
+# All the raw data one outlook needs, gathered before any scoring happens
+# (daily and intraday bars, news, earnings, insider trades ...).
 @dataclass(slots=True)
 class OutlookInputs:
     ticker: str
@@ -221,6 +233,8 @@ class OutlookInputs:
 # ------------------------------------------------------------ indicators ---
 
 
+# Keeps a value inside [low, high] (default -1..1); NaN becomes 0.
+# Every factor's raw reading is squashed into -1..1 this way.
 def _clamp(value: float, low: float = -1.0, high: float = 1.0) -> float:
     if math.isnan(value):
         return 0.0
@@ -253,6 +267,7 @@ def rsi_series(values: list[float], period: int = 14) -> list[float | None]:
         losses += max(-change, 0.0)
     avg_gain, avg_loss = gains / period, losses / period
 
+    # RSI from the current average gain and loss: 100 - 100 / (1 + gain/loss).
     def value() -> float:
         if avg_loss == 0:
             return 100.0 if avg_gain > 0 else 50.0
@@ -280,6 +295,8 @@ class _Series:
     ema200: list[float | None]
     rsi14: list[float | None]
 
+    # Precomputes closing prices, moving averages and RSI for a bar series once,
+    # so the factors (and the historical replay) can read them by index.
     @classmethod
     def of(cls, bars: list[Bar]) -> _Series:
         close = [b.close for b in bars]
@@ -295,6 +312,7 @@ class _Series:
         )
 
 
+# Formats a fraction as a percentage without its sign, e.g. -0.031 -> "3.1%".
 def _pct(value: float) -> str:
     return f"{abs(value) * 100:.1f}%"
 
@@ -306,6 +324,8 @@ def _pct(value: float) -> str:
 _Raw = tuple[str, float, float, str]
 
 
+# DAY factor: yesterday's move. A 2% rise scores +1, a 2% fall -1,
+# smaller moves proportionally (1% -> +0.5). Weight 1.0.
 def _last_session(s: _Series, i: int) -> _Raw | None:
     if i < 1 or s.close[i - 1] <= 0:
         return None
@@ -319,6 +339,8 @@ def _last_session(s: _Series, i: int) -> _Raw | None:
     )
 
 
+# DAY factor: where the close sat within the day's high-low range. At the
+# high -> +1 (buyers won), at the low -> -1 (sellers won). Weight 0.5.
 def _close_in_range(s: _Series, i: int) -> _Raw | None:
     bar = s.bars[i]
     span = bar.high - bar.low
@@ -334,6 +356,9 @@ def _close_in_range(s: _Series, i: int) -> _Raw | None:
     return ("Finish of the day", _clamp(2 * location - 1), 0.5, detail)
 
 
+# DAY factor: volume vs the 20-day average. Only counts when volume is at
+# least 1.2x normal, and then in the direction the price moved (heavy
+# buying is bullish, heavy selling bearish). Weight 0.5.
 def _volume(s: _Series, i: int) -> _Raw | None:
     if i < 20:
         return None
@@ -360,6 +385,9 @@ def _volume(s: _Series, i: int) -> _Raw | None:
     )
 
 
+# Price vs a moving average (5-day for DAY, 20-day for WEEK, 50-day for
+# MONTH). Above the average is bullish; `scale` is the gap that counts as a
+# full +1/-1 (e.g. 4% for the 20-day).
 def _vs_average(
     s: _Series, i: int, ema: list[float | None], days: int, scale: float, w: float
 ) -> _Raw | None:
@@ -377,6 +405,8 @@ def _vs_average(
     )
 
 
+# Fast vs slow moving average (10 vs 20-day for WEEK, 50 vs 200-day for
+# MONTH). Fast above slow means an uptrend is building. Weight 1.0.
 def _average_cross(
     s: _Series,
     i: int,
@@ -400,6 +430,8 @@ def _average_cross(
     )
 
 
+# Momentum: % change over the last `days` sessions (5 for WEEK, 20 for
+# MONTH), scaled so a `scale`-sized move scores +1/-1. Weight 1.0.
 def _momentum(s: _Series, i: int, days: int, scale: float) -> _Raw | None:
     if i < days or s.close[i - days] <= 0:
         return None
@@ -413,6 +445,9 @@ def _momentum(s: _Series, i: int, days: int, scale: float) -> _Raw | None:
     )
 
 
+# WEEK factor: RSI "stretched" check. RSI >= 70 (rose very fast) leans
+# bearish because pullbacks are common; RSI <= 30 leans bullish (bounce).
+# Otherwise 0. Weight 0.75.
 def _stretched(s: _Series, i: int) -> _Raw | None:
     value = s.rsi14[i]
     if value is None:
@@ -441,6 +476,9 @@ def _stretched(s: _Series, i: int) -> _Raw | None:
     )
 
 
+# Picks the chart factors for a horizon, evaluated at bar index `i`.
+# Using an index (not "today") is what lets the track record re-run the
+# same factors on every past day without seeing later data.
 def _chart_factors(s: _Series, i: int, horizon: str) -> list[_Raw]:
     if horizon == "day":
         raws = [
@@ -481,6 +519,8 @@ def _chart_factors(s: _Series, i: int, horizon: str) -> list[_Raw]:
     return [r for r in raws if r is not None]
 
 
+# THE SCORE: weighted average of the factor readings, times 100.
+# score = 100 * sum(impact * weight) / sum(weight), giving -100..+100.
 def _score(raws: list[_Raw]) -> float:
     total_weight = sum(w for _, _, w, _ in raws)
     if total_weight <= 0:
@@ -488,6 +528,7 @@ def _score(raws: list[_Raw]) -> float:
     return 100.0 * sum(impact * w for _, impact, w, _ in raws) / total_weight
 
 
+# Direction from the score: >= +15 bullish, <= -15 bearish, else neutral.
 def _direction(score: float) -> str:
     if score >= NEUTRAL_BAND:
         return "bullish"
@@ -589,6 +630,7 @@ def headline_tone(text: str) -> float:
     return (pos - neg) / (pos + neg)
 
 
+# Word for a tone value: positive, negative or neutral.
 def _tone_word(tone: float) -> str:
     if tone > 0:
         return "positive"
@@ -597,6 +639,7 @@ def _tone_word(tone: float) -> str:
     return "neutral"
 
 
+# Removes duplicate headlines (same text from two providers), newest first.
 def _dedupe_news(news: list[tuple[NewsItem, str]]) -> list[tuple[NewsItem, str]]:
     seen: set[str] = set()
     unique: list[tuple[NewsItem, str]] = []
@@ -609,6 +652,9 @@ def _dedupe_news(news: list[tuple[NewsItem, str]]) -> list[tuple[NewsItem, str]]
     return unique
 
 
+# CONTEXT factor: tone of recent headlines (positive/negative cue words).
+# More positive than negative headlines leans bullish, and vice versa.
+# Counts most for the DAY horizon (weight 1.5) and least for MONTH (0.5).
 def _news_factor(
     news: list[tuple[NewsItem, str]], now: datetime, days: int, weight: float
 ) -> _Raw | None:
@@ -647,6 +693,8 @@ def _news_factor(
 # ------------------------------------------------------- other context -----
 
 
+# CONTEXT factor: an earnings report in the last week. Beating analysts'
+# estimate leans bullish, missing leans bearish, scaled by the surprise.
 def _earnings_factor(
     earnings: list[EarningsSurprise], now: datetime, weight: float
 ) -> _Raw | None:
@@ -669,6 +717,8 @@ def _earnings_factor(
     )
 
 
+# CONTEXT factor (WEEK and MONTH): insider trading. Net dollars bought
+# minus sold by executives and directors; net buying leans bullish.
 def _insider_factor(
     insiders: list[InsiderTransaction], now: datetime, days: int, weight: float
 ) -> _Raw | None:
@@ -698,6 +748,8 @@ def _insider_factor(
     )
 
 
+# CONTEXT factor: last close vs the session's VWAP (volume-weighted
+# average price). Closing above the average price paid leans bullish.
 def _vwap_factor(intraday: list[Bar]) -> _Raw | None:
     if not intraday:
         return None
@@ -842,6 +894,7 @@ def _track_record(s: _Series, horizon: str, days: int) -> TrackRecord | None:
 # ---------------------------------------------------------------- compose --
 
 
+# The New York (Eastern Time) calendar date for a UTC timestamp.
 def _et_date(ts: datetime) -> date:
     return (ts - timedelta(hours=et_utc_offset_hours(ts))).date()
 
@@ -853,6 +906,8 @@ def is_market_open(now: datetime) -> bool:
     return session_open_utc(now) <= now < rth_close_utc(now)
 
 
+# Strength label from the score's size: >= 60 strong, >= 35 moderate,
+# otherwise slight. Neutral readings are "mixed".
 def _strength(direction: str, score: float) -> str:
     if direction == "neutral":
         return "mixed"
@@ -864,6 +919,8 @@ def _strength(direction: str, score: float) -> str:
     return "slight"
 
 
+# One-sentence summary for a horizon, naming the factors that pushed the
+# score most in its direction.
 def _summary(label: str, direction: str, factors: list[Factor]) -> str:
     lead = {
         "bullish": f"Leaning bullish for the {label.lower()}",
@@ -979,6 +1036,8 @@ def _warnings_and_assessment(
     return warnings, assessment, reliability
 
 
+# Builds one horizon: chart factors + context factors -> score -> direction
+# and strength, then attaches the track record, warnings and assessment.
 def _horizon(
     inputs: OutlookInputs,
     series: _Series,
@@ -1289,6 +1348,8 @@ async def build_outlook(
     now = now or datetime.now(timezone.utc)
     week_ago = now - timedelta(days=NEWS_LOOKBACK_DAYS)
 
+    # Placeholder for a source that is skipped, so every slot in the
+    # asyncio.gather() call below still has something to await.
     async def nothing(value):
         return value
 
@@ -1337,6 +1398,8 @@ async def build_outlook(
         if isinstance(r, BaseException):
             logger.warning("Outlook %s failed for %s: %s", label, ticker, r)
 
+    # A gathered result, or `empty` if that source failed or returned None.
+    # A failing provider therefore removes its factors instead of crashing.
     def ok(value, empty):
         return empty if isinstance(value, BaseException) or value is None else value
 
@@ -1425,5 +1488,6 @@ async def cached_outlook(
     return result
 
 
+# Empties the in-memory outlook cache (used by tests).
 def clear_outlook_cache() -> None:
     _OUTLOOK_CACHE.clear()

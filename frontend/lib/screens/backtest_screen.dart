@@ -9,6 +9,9 @@ import 'package:flutter/material.dart';
 import '../models/alert.dart';
 import '../state/app_state.dart';
 
+/// The Backtest page. The user picks a ticker and a direction (bullish or
+/// bearish), presses Run, and sees how often their active rule set's signals
+/// were followed by a move in that direction.
 class BacktestScreen extends StatefulWidget {
   const BacktestScreen({super.key, required this.state});
 
@@ -19,10 +22,15 @@ class BacktestScreen extends StatefulWidget {
 }
 
 class _BacktestScreenState extends State<BacktestScreen> {
+  // Ticker input, pre-filled so the page can be tried with one click.
   final _ticker = TextEditingController(text: 'AAPL');
+  // Which way the signal is expected to move the price.
   Direction _direction = Direction.bullish;
+  // Raw JSON returned by POST /backtest; null until the first run.
   Map<String, dynamic>? _result;
+  // Error text shown under the controls when a run fails.
   String? _error;
+  // True while a request is in flight (disables the Run button).
   bool _running = false;
 
   @override
@@ -31,12 +39,15 @@ class _BacktestScreenState extends State<BacktestScreen> {
     super.dispose();
   }
 
+  /// Sends the backtest request for the user's *active* rule set and stores
+  /// the result so the page rebuilds with it.
   Future<void> _run() async {
     final ruleSets = widget.state.ruleSets;
     if (ruleSets.isEmpty) {
       setState(() => _error = 'No rule set available yet.');
       return;
     }
+    // Use the active rule set; fall back to the first one if none is active.
     final active = ruleSets.firstWhere(
       (r) => r.isActive,
       orElse: () => ruleSets.first,
@@ -52,6 +63,7 @@ class _BacktestScreenState extends State<BacktestScreen> {
         ruleSetId: active.id,
         direction: _direction,
       );
+      // `mounted` guards against the user leaving the page mid-request.
       if (mounted) setState(() => _result = result);
     } on Exception catch (e) {
       if (mounted) setState(() => _error = '$e');
@@ -83,6 +95,8 @@ class _BacktestScreenState extends State<BacktestScreen> {
             ),
           ),
           const SizedBox(height: 16),
+          // Controls row: ticker, Bullish/Bearish toggle and Run button.
+          // Wrap lets them flow onto a second line on narrow windows.
           Wrap(
             spacing: 12,
             runSpacing: 12,
@@ -134,6 +148,8 @@ class _BacktestScreenState extends State<BacktestScreen> {
   }
 }
 
+/// Shows a finished backtest: four summary cards, then a table with one row
+/// per historical signal.
 class _Results extends StatelessWidget {
   const _Results({required this.result});
 
@@ -141,6 +157,8 @@ class _Results extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // Pull the summary numbers out of the JSON. hit_rate arrives as 0..1 and
+    // is shown as a whole percentage.
     final signals = (result['signals'] as List?) ?? const [];
     final hitRate = ((result['hit_rate'] as num? ?? 0) * 100).round();
     final avgMove = (result['average_move_pct'] as num? ?? 0).toDouble();
@@ -148,6 +166,14 @@ class _Results extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        // Summary cards:
+        //  Signals     - how many times the rule set fired.
+        //  Hit rate    - share of signals where price then moved the expected
+        //                way (measured 15 bars later by the backend).
+        //  Avg move    - mean % move in the expected direction (positive is
+        //                good, for both bullish and bearish tests).
+        //  Bars tested - price bars replayed (skips warm-up and the last bars
+        //                that have no future price to score against).
         Wrap(
           spacing: 12,
           runSpacing: 12,
@@ -164,6 +190,9 @@ class _Results extends StatelessWidget {
         else ...[
           Text('Signals', style: Theme.of(context).textTheme.titleSmall),
           const SizedBox(height: 8),
+          // One row per signal: bar index, entry and exit price, the move
+          // (green if it went the expected way, red if not) and which rules
+          // fired. Scrolls sideways if the window is too narrow.
           SingleChildScrollView(
             scrollDirection: Axis.horizontal,
             child: DataTable(
@@ -210,6 +239,7 @@ class _Results extends StatelessWidget {
   }
 }
 
+/// A small bordered card showing one labelled number.
 class _Stat extends StatelessWidget {
   const _Stat({required this.label, required this.value});
 

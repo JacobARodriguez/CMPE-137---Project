@@ -14,6 +14,8 @@ import '../state/app_state.dart';
 import '../widgets/outlook_card.dart';
 import 'onboarding.dart';
 
+/// Full analysis page for one stock, opened from "View analysis" on a card,
+/// from Discover, News, or a Needs-attention item.
 class TickerDetailScreen extends StatefulWidget {
   const TickerDetailScreen({
     super.key,
@@ -29,6 +31,7 @@ class TickerDetailScreen extends StatefulWidget {
 }
 
 class _TickerDetailScreenState extends State<TickerDetailScreen> {
+  // SEC filings are loaded separately because they come from another source.
   List<Filing>? _filings;
   String? _filingsError;
 
@@ -37,8 +40,10 @@ class _TickerDetailScreenState extends State<TickerDetailScreen> {
   TickerOutlook? _own;
   String? _ownError;
   bool _ownLoading = false;
+  // Horizon shown on the Overview tab ("day", "week" or "month").
   String _horizon = 'week';
 
+  // True if this stock's outlook is already kept up to date by the dashboard.
   bool get _onWatchlist =>
       widget.state.watchlist.any((w) => w.ticker == widget.ticker);
 
@@ -49,6 +54,7 @@ class _TickerDetailScreenState extends State<TickerDetailScreen> {
     if (!_onWatchlist) _loadOwn();
   }
 
+  /// Loads the outlook for a stock that isn't on the watchlist.
   Future<void> _loadOwn() async {
     setState(() {
       _ownLoading = true;
@@ -66,6 +72,7 @@ class _TickerDetailScreenState extends State<TickerDetailScreen> {
     }
   }
 
+  /// Loads this stock's recent SEC filings for the "SEC Filings" tab.
   Future<void> _loadFilings() async {
     setState(() => _filingsError = null);
     try {
@@ -80,6 +87,7 @@ class _TickerDetailScreenState extends State<TickerDetailScreen> {
     }
   }
 
+  /// Refresh button: reloads the outlook from the right place, then filings.
   void _refresh() {
     if (_onWatchlist) {
       widget.state.loadOutlook(widget.ticker);
@@ -89,6 +97,7 @@ class _TickerDetailScreenState extends State<TickerDetailScreen> {
     _loadFilings();
   }
 
+  // Tab titles, in the same order as the TabBarView children in build().
   static const _tabs = [
     'Overview',
     'Forecasts',
@@ -104,6 +113,7 @@ class _TickerDetailScreenState extends State<TickerDetailScreen> {
     return ListenableBuilder(
       listenable: widget.state,
       builder: (context, _) {
+        // Prefer the dashboard's shared copy; otherwise use our own load.
         final entry = widget.state.outlooks[widget.ticker];
         final data = entry?.data ?? _own;
         final loading = (entry?.loading ?? false) || _ownLoading;
@@ -140,6 +150,8 @@ class _TickerDetailScreenState extends State<TickerDetailScreen> {
                   )
                 : TabBarView(
                     children: [
+                      // Overview: price, warnings, a horizon picker, the
+                      // overall assessment and the evidence for/against.
                       _page([
                         _PriceHeader(data: data),
                         _ContradictionsBanner(data: data),
@@ -152,14 +164,18 @@ class _TickerDetailScreenState extends State<TickerDetailScreen> {
                           _EvidenceCard(horizon: h),
                         ],
                       ]),
+                      // Forecasts: one summary card per horizon.
                       _page([
                         for (final h in data.horizons)
                           _ForecastCard(horizon: h),
                       ]),
+                      // Technical: every factor behind each horizon's score.
                       _page([
                         for (final h in data.horizons)
                           _HorizonSection(horizon: h),
                       ]),
+                      // Reliability: how the track record works, then each
+                      // horizon's historical hit rate.
                       _page([
                         const _ReliabilityExplainer(),
                         for (final h in data.horizons)
@@ -168,6 +184,7 @@ class _TickerDetailScreenState extends State<TickerDetailScreen> {
                             child: _TrackRecordBox(record: h.trackRecord),
                           ),
                       ]),
+                      // News, SEC Filings and Events tabs.
                       _page([_NewsCard(headlines: data.headlines)]),
                       _page([
                         _FilingsCard(
@@ -197,6 +214,8 @@ class _TickerDetailScreenState extends State<TickerDetailScreen> {
     );
   }
 
+  /// Wraps one tab's content: a scrollable column, at most 900 px wide,
+  /// with the disclaimer at the bottom.
   Widget _page(List<Widget> children) {
     return Align(
       alignment: Alignment.topCenter,
@@ -219,6 +238,7 @@ class _TickerDetailScreenState extends State<TickerDetailScreen> {
   }
 }
 
+/// Day / Week / Month selector for the Overview tab.
 class _HorizonPicker extends StatelessWidget {
   const _HorizonPicker({required this.value, required this.onChanged});
 
@@ -305,6 +325,9 @@ class _ContradictionsBanner extends StatelessWidget {
   }
 }
 
+/// Overall verdict for one horizon: "Supported by history" (green check),
+/// "Conflicting evidence" (amber warning), or a neutral note, with the
+/// reasoning text from the backend.
 class _AssessmentCard extends StatelessWidget {
   const _AssessmentCard({required this.horizon});
 
@@ -575,6 +598,7 @@ class _ForecastCard extends StatelessWidget {
   }
 }
 
+/// Expandable explanation of how the historical reliability check works.
 class _ReliabilityExplainer extends StatelessWidget {
   const _ReliabilityExplainer();
 
@@ -597,6 +621,7 @@ class _ReliabilityExplainer extends StatelessWidget {
   }
 }
 
+/// Short "how long ago" text, e.g. "12 min ago", "3 h ago", "2 d ago".
 String _ago(DateTime when) {
   final diff = DateTime.now().difference(when.toLocal());
   if (diff.inMinutes < 1) return 'just now';
@@ -605,6 +630,7 @@ String _ago(DateTime when) {
   return '${diff.inDays} d ago';
 }
 
+/// A titled card used as the container for most sections on this page.
 class _SectionCard extends StatelessWidget {
   const _SectionCard({required this.title, required this.child, this.trailing});
 
@@ -643,6 +669,8 @@ class _SectionCard extends StatelessWidget {
   }
 }
 
+/// Top of the Overview tab: price, daily change, market status, data
+/// freshness, and the latest confirmed alert if there is one.
 class _PriceHeader extends StatelessWidget {
   const _PriceHeader({required this.data});
 
@@ -728,6 +756,8 @@ class _PriceHeader extends StatelessWidget {
   }
 }
 
+/// Highlighted box for the most recent confirmed alert on this stock: when it
+/// fired, its direction and confidence, and why.
 class _LatestAlert extends StatelessWidget {
   const _LatestAlert({required this.alert});
 
@@ -768,11 +798,14 @@ class _LatestAlert extends StatelessWidget {
   }
 }
 
+/// Technical tab: one horizon's score and every factor that went into it,
+/// with how many points each added or removed.
 class _HorizonSection extends StatelessWidget {
   const _HorizonSection({required this.horizon});
 
   final HorizonOutlook horizon;
 
+  // Icon for each factor type: news, earnings, insider trades or chart.
   IconData _kindIcon(String kind) => switch (kind) {
     'news' => Icons.newspaper,
     'earnings' => Icons.request_quote_outlined,
@@ -904,6 +937,8 @@ class _HorizonSection extends StatelessWidget {
   }
 }
 
+/// Shows a horizon's track record: green check when history supports the
+/// signal, warning when it doesn't, or a note when there is nothing to test.
 class _TrackRecordBox extends StatelessWidget {
   const _TrackRecordBox({required this.record});
 
@@ -959,6 +994,7 @@ class _TrackRecordBox extends StatelessWidget {
   }
 }
 
+/// Events tab: the next scheduled earnings date and analysts' estimates.
 class _EarningsCard extends StatelessWidget {
   const _EarningsCard({required this.earnings});
 
@@ -990,6 +1026,7 @@ class _EarningsCard extends StatelessWidget {
   }
 }
 
+/// News tab: recent headlines for this stock with their tone.
 class _NewsCard extends StatelessWidget {
   const _NewsCard({required this.headlines});
 
@@ -1055,6 +1092,7 @@ class _NewsCard extends StatelessWidget {
   }
 }
 
+/// Small coloured label for a headline's tone (positive/negative/neutral).
 class _ToneChip extends StatelessWidget {
   const _ToneChip({required this.tone});
 
@@ -1093,6 +1131,8 @@ class _ToneChip extends StatelessWidget {
   }
 }
 
+/// SEC Filings tab: this stock's recent filings with links to sec.gov, or an
+/// error with a retry button.
 class _FilingsCard extends StatelessWidget {
   const _FilingsCard({
     required this.filings,

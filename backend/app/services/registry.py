@@ -47,6 +47,8 @@ class ServiceBundle:
     selection: dict[str, str]
 
 
+# Picks the materiality scorer from MATERIALITY_BACKEND, falling back to
+# the keyword heuristic if the chosen one cannot be loaded.
 def _build_materiality(settings: Settings) -> tuple[MaterialityScorer, str]:
     backend = settings.materiality_backend
     if backend is MaterialityBackend.CLAUDE:

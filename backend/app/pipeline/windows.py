@@ -25,16 +25,21 @@ logger = logging.getLogger(__name__)
 _REDIS_KEY_PREFIX = "confluence:windows:"
 
 
+# The interface both stores implement.
 @runtime_checkable
 class WindowStore(Protocol):
+    # Start tracking a catalyst until its window expires.
     async def open_window(self, catalyst: Catalyst) -> None: ...
 
+    # Open (not yet expired) catalysts for a ticker.
     async def active(
         self, ticker: str, now: datetime | None = None
     ) -> list[Catalyst]: ...
 
+    # Stop tracking a catalyst (it was confirmed).
     async def close(self, ticker: str, catalyst_id: str) -> None: ...
 
+    # Delete expired windows; returns how many were removed.
     async def purge_expired(self, now: datetime | None = None) -> int: ...
 
 
@@ -43,6 +48,7 @@ def _catalyst_key(catalyst: Catalyst) -> str:
     return catalyst_key(catalyst)
 
 
+# Serialise a catalyst for storage in Redis.
 def _to_json(catalyst: Catalyst) -> str:
     return json.dumps(
         {
@@ -61,6 +67,7 @@ def _to_json(catalyst: Catalyst) -> str:
     )
 
 
+# Rebuild a catalyst from its Redis JSON.
 def _from_json(raw: str) -> Catalyst:
     d = json.loads(raw)
     return Catalyst(
@@ -81,10 +88,12 @@ def _from_json(raw: str) -> Catalyst:
 class InMemoryWindowStore:
     """Process-local window state. The default; no infrastructure required."""
 
+    # Open catalysts per ticker, plus keys already seen (to skip duplicates).
     def __init__(self) -> None:
         self._by_ticker: dict[str, dict[str, Catalyst]] = defaultdict(dict)
         self._seen: dict[str, datetime] = {}
 
+    # Open a window unless the same catalyst was already seen.
     async def open_window(self, catalyst: Catalyst) -> None:
         key = _catalyst_key(catalyst)
         catalyst.id = catalyst.id or key
@@ -94,15 +103,18 @@ class InMemoryWindowStore:
         self._seen[key] = utcnow() + timedelta(hours=48)
         self._by_ticker[catalyst.ticker][key] = catalyst
 
+    # Unexpired catalysts for the ticker.
     async def active(self, ticker: str, now: datetime | None = None) -> list[Catalyst]:
         now = now or utcnow()
         return [
             c for c in self._by_ticker.get(ticker, {}).values() if not c.expired(now)
         ]
 
+    # Remove one catalyst window.
     async def close(self, ticker: str, catalyst_id: str) -> None:
         self._by_ticker.get(ticker, {}).pop(catalyst_id, None)
 
+    # Remove every expired window.
     async def purge_expired(self, now: datetime | None = None) -> int:
         now = now or utcnow()
         self._seen = {key: expiry for key, expiry in self._seen.items() if expiry > now}
@@ -123,12 +135,15 @@ class RedisWindowStore:
     drop individual entries promptly.
     """
 
+    # Wraps an async Redis client.
     def __init__(self, redis_client) -> None:
         self._redis = redis_client
 
+    # Redis hash name for a ticker.
     def _key(self, ticker: str) -> str:
         return f"{_REDIS_KEY_PREFIX}{ticker}"
 
+    # Store the catalyst in the ticker's hash (only if not already present).
     async def open_window(self, catalyst: Catalyst) -> None:
         key = _catalyst_key(catalyst)
         catalyst.id = catalyst.id or key
@@ -138,6 +153,7 @@ class RedisWindowStore:
         # Longest configured window is 24h; give the key generous headroom.
         await self._redis.expire(self._key(catalyst.ticker), 60 * 60 * 36)
 
+    # Read the ticker's hash and return the unexpired catalysts.
     async def active(self, ticker: str, now: datetime | None = None) -> list[Catalyst]:
         now = now or utcnow()
         raw = await self._redis.hgetall(self._key(ticker))
@@ -154,9 +170,11 @@ class RedisWindowStore:
                 out.append(catalyst)
         return out
 
+    # Delete one catalyst from the ticker's hash.
     async def close(self, ticker: str, catalyst_id: str) -> None:
         await self._redis.hdel(self._key(ticker), catalyst_id)
 
+    # Scan every ticker hash and delete expired entries.
     async def purge_expired(self, now: datetime | None = None) -> int:
         now = now or utcnow()
         removed = 0

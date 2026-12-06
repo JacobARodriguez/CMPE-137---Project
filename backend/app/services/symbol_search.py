@@ -19,6 +19,7 @@ _NAME_SUFFIX = re.compile(r"\s+(Common Stock|Ordinary Shares|Common Shares)$", r
 _OTC = "OTC"
 
 
+# Company name without suffixes like "Inc." or "Corp.", for matching.
 def clean_name(name: str) -> str:
     return _NAME_SUFFIX.sub("", " ".join(name.split()))
 

@@ -1,9 +1,17 @@
 /// Mirrors of the news, filing-feed and discover schemas in
 /// backend/app/schemas.py.
+///
+/// Each class is a plain, immutable data holder with a `fromJson` factory that
+/// turns the backend's JSON into typed Dart objects. Missing fields get safe
+/// defaults so a partial response never crashes the UI.
 library;
 
 import 'outlook.dart';
 
+// Small JSON helpers used by every factory below:
+//  _d       - a number (int or double) as double, or null if absent.
+//  _t       - an ISO-8601 timestamp string as DateTime (now if unparsable).
+//  _strings - a JSON array as a list of strings.
 double? _d(Object? v) => v is num ? v.toDouble() : null;
 DateTime _t(Object? v) =>
     (v is String ? DateTime.tryParse(v) : null) ?? DateTime.now();
@@ -11,6 +19,7 @@ List<String> _strings(Object? v) => [
   for (final s in v as List? ?? const []) s.toString(),
 ];
 
+/// One news headline on the News page, with its tone and relevance tags.
 class NewsArticle {
   const NewsArticle({
     required this.id,
@@ -40,6 +49,8 @@ class NewsArticle {
   /// high | medium | market.
   final String relevance;
   final String summary;
+  // How many near-duplicate stories (from other outlets) were merged into
+  // this one, and which outlets they came from.
   final int similarCount;
   final List<String> similarSources;
   final String? url;
@@ -60,6 +71,7 @@ class NewsArticle {
   );
 }
 
+/// The whole news response: the articles plus which providers supplied them.
 class NewsFeed {
   const NewsFeed({
     required this.articles,
@@ -81,6 +93,8 @@ class NewsFeed {
   );
 }
 
+/// One transaction inside an SEC Form 4 insider filing (a buy, sale, grant,
+/// option exercise, tax withholding...).
 class InsiderTradeInfo {
   const InsiderTradeInfo({
     required this.kind,
@@ -98,6 +112,8 @@ class InsiderTradeInfo {
   final double? valueUsd;
   final bool derivative;
 
+  /// True for real buys/sells on the open market, which say more about an
+  /// insider's view than automatic grants or tax withholding.
   bool get isMarketTrade => kind.startsWith('open_market');
 
   factory InsiderTradeInfo.fromJson(Map<String, dynamic> j) => InsiderTradeInfo(
@@ -110,6 +126,7 @@ class InsiderTradeInfo {
   );
 }
 
+/// Who filed a Form 4 (name and role) and the trades it reported.
 class InsiderDetail {
   const InsiderDetail({
     required this.owner,
@@ -134,6 +151,7 @@ class InsiderDetail {
   );
 }
 
+/// One SEC filing shown on the News & Filings page.
 class FilingItem {
   const FilingItem({
     required this.ticker,
@@ -178,6 +196,7 @@ class FilingItem {
   );
 }
 
+/// The whole filings response.
 class FilingFeed {
   const FilingFeed({required this.filings, required this.note});
 
@@ -193,6 +212,8 @@ class FilingFeed {
   );
 }
 
+/// One stock's quick-scan reading for one horizon (day, week or month) on the
+/// Discover page.
 class DiscoverHorizon {
   const DiscoverHorizon({
     required this.key,
@@ -220,6 +241,8 @@ class DiscoverHorizon {
   );
 }
 
+/// One stock in the Discover scan: price, today's change, relative volume,
+/// news count and the three horizon readings.
 class DiscoverRow {
   const DiscoverRow({
     required this.ticker,
@@ -243,6 +266,7 @@ class DiscoverRow {
   final String? topHeadline;
   final int warnings;
 
+  /// The reading for [key] ("day", "week" or "month"), or null if missing.
   DiscoverHorizon? horizon(String key) {
     for (final h in horizons) {
       if (h.key == key) return h;
@@ -266,6 +290,8 @@ class DiscoverRow {
   );
 }
 
+/// The whole Discover response: which stocks were scanned, when, whether a
+/// scan is still running, and one row per stock.
 class DiscoverResult {
   const DiscoverResult({
     required this.universeLabel,

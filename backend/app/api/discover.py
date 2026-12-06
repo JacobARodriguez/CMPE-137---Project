@@ -19,6 +19,8 @@ discover_router = APIRouter(
 )
 
 
+# GET /discover: the latest scan of the Discover universe. Starts a new
+# scan in the background when the last one is older than the refresh time.
 @discover_router.get("", response_model=DiscoverResponse)
 async def discover(
     services: ServiceBundle = Depends(_services),

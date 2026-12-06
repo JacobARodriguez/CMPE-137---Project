@@ -1,4 +1,9 @@
 /// First-run guide and disclaimer, also reachable from the Help button.
+///
+/// New users see this dialog right after registering. It explains, in plain
+/// language, every term the app uses (bullish/bearish, score, track record,
+/// RSI, VWAP...) and makes the user acknowledge that the app is educational
+/// before they can continue.
 library;
 
 import 'package:flutter/material.dart';
@@ -6,6 +11,7 @@ import 'package:flutter/material.dart';
 import '../models/outlook.dart';
 import '../widgets/outlook_card.dart';
 
+/// Shared disclaimer, shown here and at the bottom of the Settings page.
 const disclaimerText =
     'Confluence is an educational tool, not financial advice. Its readings are '
     'estimates from recent prices, news and filings, and they can be wrong. '
@@ -19,6 +25,8 @@ Future<bool> showOnboarding(
   BuildContext context, {
   required bool firstRun,
 }) async {
+  // On first run the dialog can't be dismissed by tapping outside it, so the
+  // user has to tick the acknowledgement and press "Get started".
   final result = await showDialog<bool>(
     context: context,
     barrierDismissible: !firstRun,
@@ -27,6 +35,8 @@ Future<bool> showOnboarding(
   return result ?? false;
 }
 
+/// The guide itself. [firstRun] adds the acknowledgement checkbox and changes
+/// the title and button text.
 class OnboardingDialog extends StatefulWidget {
   const OnboardingDialog({super.key, required this.firstRun});
 
@@ -37,6 +47,7 @@ class OnboardingDialog extends StatefulWidget {
 }
 
 class _OnboardingDialogState extends State<OnboardingDialog> {
+  // Whether the acknowledgement checkbox is ticked (first run only).
   bool _understood = false;
 
   @override
@@ -49,6 +60,7 @@ class _OnboardingDialogState extends State<OnboardingDialog> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
+            // Header: logo icon and title.
             Padding(
               padding: const EdgeInsets.fromLTRB(24, 22, 24, 8),
               child: Row(
@@ -68,6 +80,8 @@ class _OnboardingDialogState extends State<OnboardingDialog> {
                 ],
               ),
             ),
+            // Scrollable body: one short section per concept, then the
+            // highlighted disclaimer box.
             Flexible(
               child: SingleChildScrollView(
                 padding: const EdgeInsets.fromLTRB(24, 8, 24, 8),
@@ -99,6 +113,7 @@ class _OnboardingDialogState extends State<OnboardingDialog> {
                           'next day, next week and next month, because a stock can '
                           'look weak tomorrow and strong over a month.',
                     ),
+                    // Example pills, so users recognise them on the cards.
                     const Padding(
                       padding: EdgeInsets.only(left: 34, top: 6),
                       child: Wrap(
@@ -204,6 +219,8 @@ class _OnboardingDialogState extends State<OnboardingDialog> {
                   ),
                 ),
               ),
+            // "Get started" stays disabled until the box is ticked on first
+            // run; later visits just show "Close". Returns true when closed.
             Padding(
               padding: const EdgeInsets.fromLTRB(24, 8, 24, 20),
               child: Row(
@@ -225,6 +242,7 @@ class _OnboardingDialogState extends State<OnboardingDialog> {
   }
 }
 
+/// One guide section: an icon on the left, a bold title and body text.
 class _Section extends StatelessWidget {
   const _Section({required this.icon, required this.title, required this.body});
 

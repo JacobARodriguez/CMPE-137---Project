@@ -78,6 +78,9 @@ async def poll_loop(app: FastAPI) -> None:
         await asyncio.sleep(settings.poll_interval_seconds)
 
 
+# Startup and shutdown: create the database tables, choose the data
+# providers, start the background pipeline loop; on shutdown stop the loop
+# and close network and database connections.
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     settings = get_settings()

@@ -2,9 +2,12 @@
 /// `DashboardSummaryResponse` in backend/app/schemas.py.
 library;
 
+/// JSON helpers: a number as double / an ISO timestamp as DateTime, or null.
 double? _d(Object? v) => v is num ? v.toDouble() : null;
 DateTime? _t(Object? v) => v is String ? DateTime.tryParse(v) : null;
 
+/// One market overview tile (S&P 500, Nasdaq, Dow, volatility). Each is
+/// measured through a liquid ETF, e.g. SPY for the S&P 500.
 class MarketIndicator {
   const MarketIndicator({
     required this.key,
@@ -47,6 +50,8 @@ class MarketIndicator {
   );
 }
 
+/// One "Needs attention" item: what happened, to which stock, how severe
+/// (3 high, 2 medium, 1 low), and where tapping it should go.
 class AttentionItem {
   const AttentionItem({
     required this.id,
@@ -90,6 +95,8 @@ class AttentionItem {
   );
 }
 
+/// The dashboard summary: market overview tiles, briefing sentences and the
+/// needs-attention list.
 class DashboardSummary {
   const DashboardSummary({
     required this.generatedAt,

@@ -5,8 +5,11 @@ library;
 
 import 'package:intl/intl.dart';
 
+/// Parses an ISO-8601 timestamp from the server as a UTC DateTime.
 DateTime _utc(Object? v) => DateTime.parse(v as String).toUtc();
 
+/// A stretch of time with one market state (e.g. "regular" 9:30-16:00 ET),
+/// as UTC start/end instants supplied by the backend.
 class SessionSegment {
   const SessionSegment(this.start, this.end, this.state);
   final DateTime start;
@@ -17,6 +20,8 @@ class SessionSegment {
       SessionSegment(_utc(j['start']), _utc(j['end']), j['state'] as String);
 }
 
+/// New York's UTC offset from [start] onward (changes at daylight saving),
+/// with its abbreviation (EST / EDT).
 class OffsetSpan {
   const OffsetSpan(this.start, this.offsetSeconds, this.abbreviation);
   final DateTime start;
@@ -30,6 +35,7 @@ class OffsetSpan {
   );
 }
 
+/// One trading day's open and close times, and whether it closes early.
 class TradingDayInfo {
   const TradingDayInfo({
     required this.date,
@@ -52,6 +58,9 @@ class TradingDayInfo {
   );
 }
 
+/// Everything the backend sends about the market calendar for the coming
+/// days. The app computes the live open/closed state from this locally, so the
+/// clock keeps ticking each second without asking the server.
 class MarketSessionData {
   const MarketSessionData({
     required this.serverTime,
@@ -116,6 +125,7 @@ enum SessionState {
   const SessionState(this.label);
   final String label;
 
+  /// Converts the server's state string into the enum.
   static SessionState fromWire(String value) => switch (value) {
     'regular' => SessionState.regular,
     'pre_market' => SessionState.preMarket,
@@ -168,6 +178,8 @@ class SessionView {
   );
 }
 
+/// Countdown text: "2d 5h" for long waits, "3h 07m" within a day, and
+/// "12m 05s" in the last hour.
 String formatCountdown(Duration d) {
   if (d.isNegative) d = Duration.zero;
   final h = d.inHours;
@@ -189,6 +201,10 @@ String formatCountdown(Duration d) {
   return (utcNow.add(Duration(seconds: span.offsetSeconds)), span.abbreviation);
 }
 
+/// Works out what the header should show at [utcNow]: the current state,
+/// New York time, a countdown to the next open/close, and any note (holiday,
+/// early close). Returns an "unavailable" view if the data is missing or
+/// out of date.
 SessionView sessionViewAt(MarketSessionData? data, DateTime utcNow) {
   if (data == null || utcNow.isAfter(data.validUntil)) {
     return SessionView.unavailable;
@@ -215,6 +231,7 @@ SessionView sessionViewAt(MarketSessionData? data, DateTime utcNow) {
     if (nextOpen == null && d.open.isAfter(utcNow)) nextOpen = d;
   }
 
+  /// Formats a day's opening time in New York time, e.g. "Mon, Dec 8 · 9:30 AM".
   String openAt(TradingDayInfo d) {
     final offset = wall.difference(utcNow);
     return DateFormat("EEE, MMM d '·' h:mm a").format(d.open.add(offset));

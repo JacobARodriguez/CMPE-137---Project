@@ -102,18 +102,24 @@ def _warn_once(key: str, message: str, *args: Any) -> None:
         logger.warning(message, *args)
 
 
+# Collects only the visible text of an HTML snippet (tags are dropped).
 class _TextExtractor(HTMLParser):
+    # Start with an empty list of text fragments.
     def __init__(self) -> None:
         super().__init__()
         self._parts: list[str] = []
 
+    # Called by HTMLParser for each run of text between tags.
     def handle_data(self, data: str) -> None:
         self._parts.append(data)
 
+    # The collected text with whitespace collapsed to single spaces.
     def text(self) -> str:
         return " ".join("".join(self._parts).split())
 
 
+# Turns HTML (as some news summaries arrive) into plain text. If the
+# markup is broken, fall back to the raw string with whitespace tidied.
 def _strip_html(raw: str) -> str:
     parser = _TextExtractor()
     try:
@@ -149,6 +155,8 @@ class AlpacaMarketData:
     SNAPSHOT_URL = "https://data.alpaca.markets/v2/stocks/{symbol}/snapshot"
     NEWS_URL = "https://data.alpaca.markets/v1beta1/news"
 
+    # Stores the credentials and default settings; configure() can override
+    # the feed, delay and cache settings from .env.
     def __init__(self, api_key: str, api_secret: str) -> None:
         self._api_key = api_key
         self._api_secret = api_secret
@@ -158,6 +166,7 @@ class AlpacaMarketData:
         self._delay_minutes = 16
         self._cache_ttl = 55.0
 
+    # Applies provider tuning from the settings (feed, delay, cache time).
     def configure(
         self,
         *,
@@ -175,10 +184,12 @@ class AlpacaMarketData:
         if trading_url:
             self._trading_url = trading_url.rstrip("/")
 
+    # How many minutes behind real time the bars are (free-plan embargo).
     @property
     def bars_delay_minutes(self) -> int:
         return self._delay_minutes
 
+    # Shared, rate-limited HTTP client with the Alpaca auth headers attached.
     def _http(self):
         return get_provider_http(
             "alpaca",
@@ -189,6 +200,7 @@ class AlpacaMarketData:
             rate_per_sec=3.0,
         )
 
+    # Recent 1-minute bars for the ticker (used by the rules and backtests).
     async def get_bars(self, ticker: str, limit: int) -> list[Bar]:
         symbol = normalize_ticker(ticker)
         if symbol is None:
@@ -230,6 +242,8 @@ class AlpacaMarketData:
             )
             return []
 
+    # Daily bars covering roughly the last `days` trading days (used by the
+    # outlook engine and the Discover scan).
     async def get_daily_bars(self, ticker: str, days: int) -> list[Bar]:
         symbol = normalize_ticker(ticker)
         if symbol is None or days <= 0:
@@ -265,6 +279,7 @@ class AlpacaMarketData:
             )
             return []
 
+    # Alpaca news headlines for the ticker published since `since`.
     async def get_news(self, ticker: str, since: datetime) -> list[NewsItem]:
         if normalize_ticker(ticker) is None:
             return []
@@ -310,6 +325,7 @@ class AlpacaMarketData:
             )
             return []
 
+    # Latest trade, quote and daily bar for the ticker.
     async def get_snapshot(self, ticker: str) -> MarketSnapshot | None:
         symbol = normalize_ticker(ticker)
         if symbol is None:
@@ -365,6 +381,8 @@ class AlpacaMarketData:
             )
         return rule_trading_days(start, end), "rules"
 
+    # Ticker autocomplete: searches the list of tradable US stocks (fetched
+    # once a day and kept in memory) by ticker prefix or company name.
     async def search_symbols(self, query: str, limit: int) -> list[SymbolMatch]:
         try:
             payload = await self._http().get_json(
@@ -389,6 +407,8 @@ class AlpacaMarketData:
 _ASSET_INDEX: tuple[Any, list[SymbolMatch]] | None = None
 
 
+# Builds (and caches) the searchable list of active, tradable symbols
+# from the raw asset payload.
 def _asset_index(payload: Any) -> list[SymbolMatch]:
     global _ASSET_INDEX
     if _ASSET_INDEX is not None and _ASSET_INDEX[0] is payload:
@@ -414,6 +434,7 @@ def _asset_index(payload: Any) -> list[SymbolMatch]:
     return index
 
 
+# Converts Alpaca's snapshot JSON into a MarketSnapshot (None if invalid).
 def _snapshot_from_payload(
     symbol: str, payload: Any, feed: str
 ) -> MarketSnapshot | None:
@@ -457,6 +478,7 @@ def _snapshot_from_payload(
     )
 
 
+# A float from JSON, or None for missing / non-numeric values.
 def _float_or_none(value: Any) -> float | None:
     if value is None or isinstance(value, bool):
         return None
@@ -466,6 +488,7 @@ def _float_or_none(value: Any) -> float | None:
         return None
 
 
+# Converts Alpaca's bar JSON rows into Bar objects, skipping bad rows.
 def _to_bars(raw: list[dict]) -> list[Bar]:
     bars: list[Bar] = []
     for row in raw:
@@ -545,9 +568,11 @@ class UnusualWhalesOptionsFlow:
 
     BASE_URL = "https://api.unusualwhales.com/api"
 
+    # Stores the API key (this provider is a stub; see the class docstring).
     def __init__(self, api_key: str) -> None:
         self._api_key = api_key
 
+    # Not implemented: options flow stays on the mock provider.
     async def get_unusual_flow(
         self, ticker: str, since: datetime
     ) -> list[OptionsFlowEvent]:
@@ -556,6 +581,7 @@ class UnusualWhalesOptionsFlow:
             "Unset UNUSUAL_WHALES_API_KEY to fall back to the mock provider."
         )
 
+    # Not implemented: insider trades come from SEC EDGAR instead.
     async def get_insider_transactions(
         self, ticker: str, since: datetime
     ) -> list[InsiderTransaction]:
@@ -587,13 +613,16 @@ class FinnhubFundamentals:
     BASE_URL = "https://finnhub.io/api/v1"
     CALENDAR_URL = f"{BASE_URL}/calendar/earnings"
 
+    # Stores the API key and the default cache time.
     def __init__(self, api_key: str) -> None:
         self._api_key = api_key
         self._cache_ttl = 1800.0
 
+    # Applies the cache time from the settings.
     def configure(self, *, cache_ttl: float) -> None:
         self._cache_ttl = cache_ttl
 
+    # Shared, rate-limited HTTP client for Finnhub.
     def _http(self):
         return get_provider_http(
             "finnhub",
@@ -601,6 +630,8 @@ class FinnhubFundamentals:
             rate_per_sec=1.0,
         )
 
+    # Reported earnings since `since`, with the actual vs estimated earnings
+    # per share (the "surprise"). Returns [] if the plan cannot access it.
     async def get_earnings_surprises(
         self, ticker: str, since: datetime
     ) -> list[EarningsSurprise]:
@@ -674,6 +705,7 @@ class FinnhubFundamentals:
             )
         return None
 
+    # Earnings reports scheduled in the next `days_ahead` days.
     async def get_upcoming_earnings(
         self, ticker: str, days_ahead: int
     ) -> list[ScheduledEarnings]:
@@ -721,6 +753,7 @@ class FinnhubFundamentals:
         results.sort(key=lambda e: e.report_date)
         return results
 
+    # Company-specific news from Finnhub since `since`.
     async def get_company_news(self, ticker: str, since: datetime) -> list[NewsItem]:
         symbol = normalize_ticker(ticker)
         if symbol is None:
@@ -765,6 +798,7 @@ class FinnhubFundamentals:
 
     MARKET_NEWS_URL = f"{BASE_URL}/news"
 
+    # General market news (used by the Market News tab).
     async def get_market_news(self, limit: int) -> list[NewsItem]:
         payload = await self._get(
             self.MARKET_NEWS_URL,
@@ -798,6 +832,7 @@ class FinnhubFundamentals:
         items.sort(key=lambda n: n.published_at, reverse=True)
         return items[: max(limit, 0)]
 
+    # Company name, industry, market cap and similar facts.
     async def get_company_profile(self, ticker: str) -> CompanyProfile | None:
         symbol = normalize_ticker(ticker)
         if symbol is None:
@@ -826,6 +861,8 @@ class FinnhubFundamentals:
         )
 
 
+# Converts one Finnhub earnings row into an EarningsSurprise, or None if
+# the quarter has not been reported yet.
 def _earnings_from_row(ticker: str, row: dict) -> EarningsSurprise | None:
     actual, estimate = row.get("epsActual"), row.get("epsEstimate")
     # A null estimate is the common case for a not-yet-reported quarter, and
@@ -882,15 +919,19 @@ class SecEdgarFilings:
     PURCHASE_CODE = "P"
     SALE_CODE = "S"
 
+    # Stores the required SEC User-Agent and cache lifetimes.
     def __init__(self, user_agent: str) -> None:
         self._user_agent = user_agent
         self._tickers_ttl = 86400.0
         self._submissions_ttl = 900.0
         self._document_ttl = 604800.0
 
+    # Applies the submissions cache time from the settings.
     def configure(self, *, submissions_ttl: float) -> None:
         self._submissions_ttl = submissions_ttl
 
+    # Shared HTTP client for SEC EDGAR (sends the contact User-Agent and stays
+    # well under the SEC's 10-requests-per-second limit).
     def _http(self):
         return get_provider_http(
             "sec_edgar",
@@ -921,6 +962,7 @@ class SecEdgarFilings:
                 return str(row["cik_str"]).zfill(10)
         return None
 
+    # The company's recent filings index (CIK number plus filing rows).
     async def _recent(self, ticker: str) -> tuple[str, list[dict]]:
         cik = await self._cik(ticker)
         if cik is None:
@@ -942,6 +984,7 @@ class SecEdgarFilings:
             rows.append(row)
         return cik, rows
 
+    # When a filing was accepted by the SEC, as a UTC datetime.
     @staticmethod
     def _filed_at(row: dict) -> datetime | None:
         # Acceptance time is immutable, which is what dedup wants.
@@ -953,6 +996,7 @@ class SecEdgarFilings:
         except ValueError:
             return None
 
+    # Form 4 insider transactions filed since `since`, parsed from the XML.
     async def get_form4(self, ticker: str, since: datetime) -> list[InsiderTransaction]:
         try:
             cik, rows = await self._recent(ticker)
@@ -984,6 +1028,7 @@ class SecEdgarFilings:
             _warn_once("sec_form4", "SEC Form 4 unavailable for %s (%s)", ticker, exc)
             return []
 
+    # Downloads and parses one Form 4 XML document into an InsiderTransaction.
     async def _parse_form4(
         self, ticker: str, cik: str, filed_at: datetime, row: dict
     ) -> InsiderTransaction | None:
@@ -1039,6 +1084,7 @@ class SecEdgarFilings:
             accession_no=accession,
         )
 
+    # 8-K "current report" filings (major company events) since `since`.
     async def get_8k(self, ticker: str, since: datetime) -> list[FilingEvent]:
         return await self.get_filings(ticker, since, ("8-K",))
 
@@ -1075,6 +1121,8 @@ class SecEdgarFilings:
             )
             return []
 
+    # Converts one filings-index row into a FilingEvent, or None if it is too
+    # old or malformed.
     def _filing_event(
         self, ticker: str, cik: str, form: str, row: dict, since: datetime
     ) -> FilingEvent | None:
@@ -1159,6 +1207,7 @@ _FORM4_CODES: dict[str, tuple[str, str]] = {
 }
 
 
+# The insider's role from a Form 4, e.g. "Director" or "CEO".
 def _role(root: ET.Element) -> str:
     roles = []
     for rel in (el for el in root.iter() if _tag(el) == "reportingOwnerRelationship"):
@@ -1220,6 +1269,8 @@ def parse_form4_details(xml: str) -> Form4Detail:
     )
 
 
+# One-sentence plain-English summary of a Form 4, e.g. "Jane Doe (CFO)
+# bought 1,000 shares on the open market".
 def _form4_summary(owner: str, role: str, trades: list[InsiderTrade]) -> str:
     if not trades:
         return f"{owner} ({role}) filed a Form 4 with no listed transactions."
@@ -1265,6 +1316,8 @@ def _form4_summary(owner: str, role: str, trades: list[InsiderTrade]) -> str:
     return summary
 
 
+# Plain-English description of a filing (8-K items are described in
+# detail; other forms by their title).
 def _filing_summary(form: str, items: tuple[str, ...], report_date: str) -> str:
     if form == "8-K":
         return describe(items)
@@ -1294,6 +1347,7 @@ def _value(parent: ET.Element, name: str) -> str | None:
     return None
 
 
+# Parses a number from Form 4 XML text, tolerating commas and "$".
 def _number(raw: str | None) -> float | None:
     if raw is None:
         return None

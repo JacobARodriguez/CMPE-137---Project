@@ -4,10 +4,15 @@
 /// field on either side is a breaking change.
 library;
 
+/// Which way an alert expects the price to move.
 enum Direction { bullish, bearish }
 
+/// Lifecycle of a catalyst: waiting for confirmation, confirmed, or expired
+/// (its confirmation window closed without a matching signal).
 enum AlertStatus { pending, confirmed, expired }
 
+/// The kinds of real-world event (catalyst) that can start an alert. Each
+/// has the backend's wire value, a short label and a tooltip explanation.
 enum CatalystType {
   earningsSurprise(
     'earnings_surprise',
@@ -47,12 +52,15 @@ enum CatalystType {
   /// One-sentence plain-English explanation, shown as a tooltip.
   final String description;
 
+  /// Looks up a catalyst type by its backend value (falls back to news).
   static CatalystType fromWire(String value) => CatalystType.values.firstWhere(
     (t) => t.wire == value,
     orElse: () => CatalystType.news,
   );
 }
 
+/// The four technical confirmation rules, with plain-English labels and
+/// explanations used in the rule editor, alert tags and tooltips.
 enum RuleType {
   orb(
     'orb',
@@ -86,13 +94,16 @@ enum RuleType {
   /// One-sentence plain-English explanation, shown as a tooltip.
   final String description;
 
+  /// Looks up a rule by its backend value (falls back to ORB).
   static RuleType _of(String wire) => RuleType.values.firstWhere(
     (r) => r.wire == wire,
     orElse: () => RuleType.orb,
   );
 
+  /// Display label for a backend rule value, e.g. "orb" -> "Early breakout".
   static String labelFor(String wire) => _of(wire).label;
 
+  /// Tooltip explanation for a backend rule value.
   static String descriptionFor(String wire) => _of(wire).description;
 }
 
@@ -221,6 +232,8 @@ class RuleSet {
   );
 }
 
+/// One rule inside a rule set: its type, its parameters (e.g. minutes and
+/// threshold for ORB) and whether it is switched on.
 class RuleSpec {
   const RuleSpec({
     required this.type,
@@ -232,6 +245,7 @@ class RuleSpec {
   final Map<String, dynamic> params;
   final bool enabled;
 
+  /// Display label for this rule type.
   String get label => RuleType.labelFor(type);
 
   factory RuleSpec.fromJson(Map<String, dynamic> json) => RuleSpec(
@@ -240,6 +254,7 @@ class RuleSpec {
     enabled: json['enabled'] as bool? ?? true,
   );
 
+  /// Converts back to JSON for create/update requests.
   Map<String, dynamic> toJson() => {
     'type': type,
     'params': params,

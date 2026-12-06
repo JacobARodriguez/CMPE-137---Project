@@ -22,31 +22,37 @@ from app.rule_parameters import validate_parameters
 # ----------------------------------------------------------------- auth ------
 
 
+# Body of POST /auth/register. Passwords must be 8-128 characters.
 class RegisterRequest(BaseModel):
     email: EmailStr
     password: str = Field(min_length=8, max_length=128)
 
 
+# Body of POST /auth/login.
 class LoginRequest(BaseModel):
     email: EmailStr
     password: str
 
 
+# Returned after login/register: the JWT the app sends on later requests.
 class TokenResponse(BaseModel):
     access_token: str
     token_type: str = "bearer"
 
 
+# The signed-in user (GET /auth/me).
 class UserResponse(BaseModel):
     id: int
     email: str
     created_at: datetime
 
 
+# Per-user settings; currently whether onboarding was completed.
 class PreferencesResponse(BaseModel):
     onboarding_completed: bool
 
 
+# Body of PUT /auth/me/preferences.
 class PreferencesUpdate(BaseModel):
     onboarding_completed: bool
 
@@ -54,11 +60,13 @@ class PreferencesUpdate(BaseModel):
 # ------------------------------------------------------------ watchlist ------
 
 
+# Body of POST /watchlist: the ticker to add.
 class WatchlistItemCreate(BaseModel):
     ticker: str = Field(min_length=1, max_length=16)
     sector: str | None = Field(default=None, max_length=64)
 
 
+# One watchlist entry as returned to the app.
 class WatchlistItemResponse(BaseModel):
     id: int
     ticker: str
@@ -69,23 +77,32 @@ class WatchlistItemResponse(BaseModel):
 # ------------------------------------------------------------ rule sets ------
 
 
+# One rule inside a rule set: its type, parameters and on/off switch.
 class RuleSpecPayload(BaseModel):
     type: RuleType
     params: dict = Field(default_factory=dict)
     enabled: bool = True
 
 
-class RuleSetCreate(BaseModel):
+class RuleSetUpdate(BaseModel):
+    """Full replacement of a saved profile's name, combinator and rules.
+
+    Activation is deliberately not part of an edit: it goes through
+    /activate so a user can never edit their way to having no active profile.
+    """
+
     name: str = Field(min_length=1, max_length=80)
     combinator: Combinator = Combinator.OR
     rules: list[RuleSpecPayload] = Field(min_length=1)
-    is_active: bool = True
 
+    # Strip surrounding spaces so "  My rules " is stored as "My rules".
     @field_validator("name", mode="before")
     @classmethod
     def trim_name(cls, value):
         return value.strip() if isinstance(value, str) else value
 
+    # At least one rule must be enabled, and every rule's parameters must be
+    # valid (positive numbers, fast EMA below slow EMA ...).
     @model_validator(mode="after")
     def validate_rules(self):
         if not any(rule.enabled for rule in self.rules):
@@ -95,6 +112,12 @@ class RuleSetCreate(BaseModel):
         return self
 
 
+# Body of POST /rule-sets: like an update, plus whether to activate it.
+class RuleSetCreate(RuleSetUpdate):
+    is_active: bool = True
+
+
+# A saved rule set as returned to the app.
 class RuleSetResponse(BaseModel):
     id: int
     name: str
@@ -107,6 +130,7 @@ class RuleSetResponse(BaseModel):
 # --------------------------------------------------------------- alerts ------
 
 
+# The event that started an alert (news, filing, earnings ...).
 class CatalystResponse(BaseModel):
     ticker: str
     type: CatalystType
@@ -148,6 +172,8 @@ class AlertFilters(BaseModel):
 # ------------------------------------------------------------- backtest ------
 
 
+# Body of POST /backtest: which ticker, rule set and direction to replay,
+# how many bars to use, and how many bars ahead to measure each move.
 class BacktestRequest(BaseModel):
     ticker: str = Field(min_length=1, max_length=16)
     rule_set_id: int
@@ -156,6 +182,7 @@ class BacktestRequest(BaseModel):
     bars: int = Field(default=200, ge=50, le=2000)
 
 
+# One historical firing of the rule set and how the price moved after it.
 class BacktestSignalResponse(BaseModel):
     index: int
     bar_ts: str
@@ -166,6 +193,7 @@ class BacktestSignalResponse(BaseModel):
     rule_tags: list[str]
 
 
+# Backtest summary (signal count, hit rate, average move) plus every signal.
 class BacktestResponse(BaseModel):
     ticker: str
     direction: Direction
@@ -180,6 +208,7 @@ class BacktestResponse(BaseModel):
 # --------------------------------------------------------------- system ------
 
 
+# GET /health: server status and which provider is live for each service.
 class HealthResponse(BaseModel):
     status: str
     environment: str
@@ -193,6 +222,7 @@ class HealthResponse(BaseModel):
 # "mock"), so mock data can never be mistaken for real.
 
 
+# Latest price/quote and daily bar for one ticker.
 class MarketSnapshotResponse(BaseModel):
     ticker: str
     provider: str
@@ -212,6 +242,7 @@ class MarketSnapshotResponse(BaseModel):
     coverage: str
 
 
+# One OHLCV price bar (open, high, low, close, volume).
 class BarResponse(BaseModel):
     ts: datetime
     open: float
@@ -221,6 +252,7 @@ class BarResponse(BaseModel):
     volume: float
 
 
+# A series of price bars plus how delayed the feed is.
 class BarsResponse(BaseModel):
     ticker: str
     provider: str
@@ -229,6 +261,7 @@ class BarsResponse(BaseModel):
     bars: list[BarResponse]
 
 
+# One raw news headline from a provider.
 class NewsItemResponse(BaseModel):
     ticker: str
     provider: str
@@ -238,6 +271,7 @@ class NewsItemResponse(BaseModel):
     url: str | None
 
 
+# Basic company facts (name, industry, market cap ...).
 class CompanyProfileResponse(BaseModel):
     ticker: str
     provider: str
@@ -252,6 +286,7 @@ class CompanyProfileResponse(BaseModel):
     website: str
 
 
+# An upcoming earnings date with analysts' estimates.
 class ScheduledEarningsResponse(BaseModel):
     ticker: str
     provider: str
@@ -262,6 +297,7 @@ class ScheduledEarningsResponse(BaseModel):
     revenue_estimate: float | None
 
 
+# One SEC filing for a single ticker.
 class FilingResponse(BaseModel):
     ticker: str
     company: str
@@ -275,6 +311,7 @@ class FilingResponse(BaseModel):
     url: str | None
 
 
+# One ticker-search suggestion.
 class SymbolMatchResponse(BaseModel):
     symbol: str
     name: str
@@ -285,6 +322,7 @@ class SymbolMatchResponse(BaseModel):
 # -------------------------------------------------------------- outlook -----
 
 
+# One factor behind an outlook score and its contribution in points.
 class OutlookFactorResponse(BaseModel):
     name: str
     detail: str
@@ -292,12 +330,14 @@ class OutlookFactorResponse(BaseModel):
     kind: str
 
 
+# A contradiction or risk attached to an outlook.
 class OutlookWarningResponse(BaseModel):
     kind: str
     severity: str
     message: str
 
 
+# Historical hit rate of similar chart setups vs a typical day.
 class TrackRecordResponse(BaseModel):
     direction: str
     samples: int
@@ -313,6 +353,7 @@ class TrackRecordResponse(BaseModel):
     reliability: str
 
 
+# The outlook for one horizon (next day, week or month).
 class HorizonOutlookResponse(BaseModel):
     key: str
     label: str
@@ -333,6 +374,7 @@ class HorizonOutlookResponse(BaseModel):
     warnings: list[OutlookWarningResponse]
 
 
+# A headline used by the outlook, with its tone.
 class OutlookHeadlineResponse(BaseModel):
     headline: str
     published_at: datetime
@@ -341,6 +383,7 @@ class OutlookHeadlineResponse(BaseModel):
     tone: str
 
 
+# The next earnings date shown on the analysis page.
 class OutlookEarningsResponse(BaseModel):
     report_date: date
     hour: str
@@ -348,6 +391,7 @@ class OutlookEarningsResponse(BaseModel):
     eps_estimate: float | None
 
 
+# The most recent confirmed alert for a ticker.
 class LatestAlertResponse(BaseModel):
     direction: str
     confidence: float
@@ -356,6 +400,8 @@ class LatestAlertResponse(BaseModel):
     created_at: datetime
 
 
+# GET /outlook/{ticker}: everything the dashboard card and analysis page
+# show for one stock.
 class TickerOutlookResponse(BaseModel):
     ticker: str
     name: str
@@ -384,18 +430,21 @@ class TickerOutlookResponse(BaseModel):
 # ------------------------------------------------------- market session -----
 
 
+# A period with a single market state (pre-market, regular, closed ...).
 class SessionSegmentResponse(BaseModel):
     start: datetime
     end: datetime
     state: str
 
 
+# New York's UTC offset from a given instant (handles daylight saving).
 class OffsetSpanResponse(BaseModel):
     start: datetime
     offset_seconds: int
     abbreviation: str
 
 
+# One trading day's open and close times.
 class TradingDayResponse(BaseModel):
     date: date
     open: datetime
@@ -405,6 +454,7 @@ class TradingDayResponse(BaseModel):
     early_close: bool
 
 
+# A day the exchange is closed (holiday or special closure).
 class ClosureResponse(BaseModel):
     date: date
     name: str
@@ -459,6 +509,7 @@ class MarketIndicatorResponse(BaseModel):
 # ------------------------------------------------------------ dashboard -----
 
 
+# One "Needs attention" item on the dashboard.
 class AttentionItemResponse(BaseModel):
     id: str
     kind: str
@@ -471,6 +522,7 @@ class AttentionItemResponse(BaseModel):
     url: str | None
 
 
+# GET /dashboard/summary: overview tiles, briefing and attention items.
 class DashboardSummaryResponse(BaseModel):
     generated_at: datetime
     market_open: bool
@@ -482,6 +534,7 @@ class DashboardSummaryResponse(BaseModel):
 # -------------------------------------------------------- news & filings ----
 
 
+# One article on the News page (after duplicate merging and tagging).
 class NewsArticleResponse(BaseModel):
     id: str
     headline: str
@@ -501,6 +554,7 @@ class NewsArticleResponse(BaseModel):
     similar_sources: list[str]
 
 
+# GET /news: the article list and the providers that supplied it.
 class NewsFeedResponse(BaseModel):
     scope: str
     generated_at: datetime
@@ -509,6 +563,7 @@ class NewsFeedResponse(BaseModel):
     note: str
 
 
+# One transaction reported in a Form 4 insider filing.
 class InsiderTradeResponse(BaseModel):
     code: str
     kind: str
@@ -520,6 +575,7 @@ class InsiderTradeResponse(BaseModel):
     derivative: bool
 
 
+# The insider behind a Form 4 and their trades.
 class InsiderDetailResponse(BaseModel):
     owner: str
     role: str
@@ -527,6 +583,7 @@ class InsiderDetailResponse(BaseModel):
     summary: str
 
 
+# One filing on the News & Filings page, with a plain description.
 class FilingFeedItemResponse(BaseModel):
     ticker: str
     company: str
@@ -542,6 +599,7 @@ class FilingFeedItemResponse(BaseModel):
     url: str | None
 
 
+# GET /filings: filings for the watchlist.
 class FilingFeedResponse(BaseModel):
     generated_at: datetime
     filings: list[FilingFeedItemResponse]
@@ -551,6 +609,7 @@ class FilingFeedResponse(BaseModel):
 # ------------------------------------------------------------- discover -----
 
 
+# A quick-scan reading for one horizon on the Discover page.
 class DiscoverHorizonResponse(BaseModel):
     key: str
     direction: str
@@ -560,6 +619,7 @@ class DiscoverHorizonResponse(BaseModel):
     assessment: str
 
 
+# One scanned stock on the Discover page.
 class DiscoverRowResponse(BaseModel):
     ticker: str
     name: str
@@ -573,6 +633,7 @@ class DiscoverRowResponse(BaseModel):
     as_of: datetime | None
 
 
+# GET /discover: the scanned universe, scan status and results.
 class DiscoverResponse(BaseModel):
     universe_label: str
     universe: list[str]

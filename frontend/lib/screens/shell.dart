@@ -8,7 +8,9 @@ library;
 
 import 'package:flutter/material.dart';
 
+import '../core/theme.dart';
 import '../state/app_state.dart';
+import '../widgets/brand.dart';
 import '../widgets/market_session_widget.dart';
 import 'backtest_screen.dart';
 import 'dashboard_screen.dart';
@@ -22,6 +24,8 @@ import 'watchlist_screen.dart';
 /// Below this width the navigation moves into a drawer.
 const double kWideLayoutBreakpoint = 900;
 
+/// One entry in the side navigation: its section heading (MAIN, RESEARCH
+/// ...), icons for the normal and selected states, and its label.
 class _Destination {
   const _Destination(this.section, this.icon, this.selectedIcon, this.label);
 
@@ -31,6 +35,8 @@ class _Destination {
   final String label;
 }
 
+/// The main window shown after sign-in. Holds the navigation, the header and
+/// whichever page is selected.
 class AppShell extends StatefulWidget {
   const AppShell({super.key, required this.state});
 
@@ -41,13 +47,18 @@ class AppShell extends StatefulWidget {
 }
 
 class _AppShellState extends State<AppShell> {
+  // Index of the selected page in [_destinations].
   int _index = 0;
+  // One nested navigator per page, so each page keeps its own back stack.
   final _navigatorKeys = <int, GlobalKey<NavigatorState>>{};
+  // Used to close the drawer on narrow layouts.
   final _scaffoldKey = GlobalKey<ScaffoldState>();
 
   /// Guards against opening the first-run guide twice while it is showing.
   bool _onboardingOpen = false;
 
+  // Every page in navigation order. The label also selects the screen in
+  // _page() and builds the "nav-<label>" keys used by tests.
   static const _destinations = [
     _Destination(
       'MAIN',
@@ -78,9 +89,12 @@ class _AppShellState extends State<AppShell> {
     _Destination('SYSTEM', Icons.settings_outlined, Icons.settings, 'Settings'),
   ];
 
+  /// Position of the page called [label].
   int _indexOf(String label) =>
       _destinations.indexWhere((d) => d.label == label);
 
+  // Start the once-a-second market clock, and check after the first frame
+  // (and on every state change) whether the onboarding guide should appear.
   @override
   void initState() {
     super.initState();
@@ -110,8 +124,10 @@ class _AppShellState extends State<AppShell> {
     if (acknowledged) await widget.state.completeOnboarding();
   }
 
+  /// The "?" button: reopens the guide (no acknowledgement needed).
   void _openHelp() => showOnboarding(context, firstRun: false);
 
+  /// Switches to page [index] from the navigation.
   void _select(int index) {
     if (_scaffoldKey.currentState?.isDrawerOpen ?? false) {
       Navigator.of(context).pop();
@@ -124,6 +140,7 @@ class _AppShellState extends State<AppShell> {
     setState(() => _index = index);
   }
 
+  /// Builds the screen widget for page [index].
   Widget _page(int index) {
     final state = widget.state;
     return switch (_destinations[index].label) {
@@ -140,6 +157,8 @@ class _AppShellState extends State<AppShell> {
     };
   }
 
+  /// The content area: the selected page inside its own navigator, so pages
+  /// pushed from it (like a stock's detail) stay below the header.
   Widget _content() {
     final key = _navigatorKeys.putIfAbsent(
       _index,
@@ -160,6 +179,8 @@ class _AppShellState extends State<AppShell> {
 
   @override
   Widget build(BuildContext context) {
+    // Wide windows: sidebar always visible. Narrow windows: sidebar becomes
+    // a drawer opened from a menu button.
     final isWide = MediaQuery.sizeOf(context).width >= kWideLayoutBreakpoint;
     final header = _GlobalHeader(state: widget.state, onOpenHelp: _openHelp);
     final nav = _SideNav(
@@ -175,7 +196,6 @@ class _AppShellState extends State<AppShell> {
         body: Row(
           children: [
             SizedBox(width: 236, child: nav),
-            const VerticalDivider(width: 1),
             Expanded(
               child: Column(
                 children: [
@@ -205,6 +225,8 @@ class _AppShellState extends State<AppShell> {
   }
 }
 
+/// The header bar on every page: market session clock, data-status chip and
+/// the help button.
 class _GlobalHeader extends StatelessWidget {
   const _GlobalHeader({required this.state, required this.onOpenHelp});
 
@@ -214,9 +236,9 @@ class _GlobalHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Material(
-      color: Theme.of(context).colorScheme.surface,
+      color: Colors.white.withValues(alpha: 0.85),
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(16, 8, 8, 8),
+        padding: const EdgeInsets.fromLTRB(20, 8, 12, 8),
         child: Row(
           children: [
             Expanded(
@@ -246,6 +268,7 @@ class _GlobalHeader extends StatelessWidget {
   }
 }
 
+/// The sidebar: logo, pages grouped under section headings, and Sign out.
 class _SideNav extends StatelessWidget {
   const _SideNav({
     required this.destinations,
@@ -267,13 +290,18 @@ class _SideNav extends StatelessWidget {
         padding: const EdgeInsets.fromLTRB(20, 20, 20, 12),
         child: Row(
           children: [
-            Icon(Icons.hub, color: theme.colorScheme.primary),
-            const SizedBox(width: 10),
-            Text(
-              'CONFLUENCE',
-              style: theme.textTheme.titleSmall?.copyWith(
-                fontWeight: FontWeight.w800,
-                letterSpacing: 1.2,
+            const BrandMark(size: 30),
+            const SizedBox(width: 12),
+            Flexible(
+              child: Text(
+                'CONFLUENCE',
+                maxLines: 1,
+                softWrap: false,
+                overflow: TextOverflow.fade,
+                style: theme.textTheme.titleSmall?.copyWith(
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: 1.6,
+                ),
               ),
             ),
           ],
@@ -286,12 +314,14 @@ class _SideNav extends StatelessWidget {
         section = d.section;
         children.add(
           Padding(
-            padding: const EdgeInsets.fromLTRB(20, 16, 20, 6),
+            padding: const EdgeInsets.fromLTRB(22, 18, 20, 6),
             child: Text(
               d.section,
               style: theme.textTheme.labelSmall?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
-                letterSpacing: 1,
+                color: theme.colorScheme.onSurfaceVariant.withValues(
+                  alpha: 0.8,
+                ),
+                letterSpacing: 1.4,
                 fontWeight: FontWeight.w700,
               ),
             ),
@@ -301,39 +331,78 @@ class _SideNav extends StatelessWidget {
       final isSelected = i == selected;
       children.add(
         Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 1),
-          child: ListTile(
-            key: Key('nav-${d.label}'),
-            dense: true,
-            selected: isSelected,
-            selectedTileColor: theme.colorScheme.primary.withValues(
-              alpha: 0.12,
-            ),
-            shape: RoundedRectangleBorder(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
+          // The selected page sits on the brand gradient with a soft glow.
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 180),
+            curve: Curves.easeOut,
+            decoration: BoxDecoration(
+              gradient: isSelected ? AppColors.brandGradient : null,
               borderRadius: BorderRadius.circular(10),
+              boxShadow: isSelected
+                  ? [
+                      BoxShadow(
+                        color: AppColors.accent.withValues(alpha: 0.30),
+                        blurRadius: 14,
+                        offset: const Offset(0, 4),
+                      ),
+                    ]
+                  : null,
             ),
-            leading: Icon(isSelected ? d.selectedIcon : d.icon, size: 20),
-            title: Text(d.label),
-            onTap: () => onSelect(i),
+            child: Material(
+              type: MaterialType.transparency,
+              child: ListTile(
+                key: Key('nav-${d.label}'),
+                dense: true,
+                selected: isSelected,
+                selectedColor: Colors.white,
+                textColor: AppColors.ink,
+                iconColor: AppColors.inkMuted,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                leading: Icon(isSelected ? d.selectedIcon : d.icon, size: 20),
+                title: Text(
+                  d.label,
+                  style: TextStyle(
+                    fontWeight: isSelected ? FontWeight.w600 : FontWeight.w500,
+                  ),
+                ),
+                onTap: () => onSelect(i),
+              ),
+            ),
           ),
         ),
       );
     }
     return Material(
-      color: theme.colorScheme.surface,
-      child: Column(
-        children: [
-          Expanded(child: ListView(children: children)),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(10, 0, 10, 12),
-            child: ListTile(
-              dense: true,
-              leading: const Icon(Icons.logout, size: 20),
-              title: const Text('Sign out'),
-              onTap: onSignOut,
-            ),
+      color: Colors.transparent,
+      child: DecoratedBox(
+        decoration: const BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [Colors.white, Color(0xFFF2F6FD)],
           ),
-        ],
+          border: Border(right: BorderSide(color: AppColors.border)),
+        ),
+        child: Column(
+          children: [
+            Expanded(child: ListView(children: children)),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(10, 0, 10, 12),
+              child: ListTile(
+                dense: true,
+                leading: const Icon(Icons.logout, size: 20),
+                title: const Text('Sign out'),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                onTap: onSignOut,
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

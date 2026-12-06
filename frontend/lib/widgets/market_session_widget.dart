@@ -6,15 +6,19 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 
 import '../core/alert_socket.dart';
+import '../core/theme.dart';
 import '../models/market_session.dart';
 import '../state/app_state.dart';
 import '../state/market_clock.dart';
 
-const _amber = Color(0xFFF59E0B);
-const _green = Color(0xFF10B981);
-const _gray = Color(0xFF94A3B8);
-const _red = Color(0xFFF43F5E);
+// Status colours: green = market open, amber = pre-market/after-hours,
+// grey = closed, red = status unknown.
+const _amber = AppColors.warning;
+const _green = AppColors.bullish;
+const _gray = AppColors.neutral;
+const _red = AppColors.bearish;
 
+/// Colour for each market session state.
 Color sessionColor(SessionState state) => switch (state) {
   SessionState.regular => _green,
   SessionState.preMarket || SessionState.afterHours => _amber,
@@ -43,6 +47,9 @@ class MarketSessionWidget extends StatelessWidget {
         return Semantics(
           container: true,
           label: 'US market, New York: ${view.state.label}',
+          // Label, open/closed status, New York date and time, extra detail
+          // (e.g. holiday name), countdown to the next open/close, and the
+          // date of the last completed session.
           child: Wrap(
             key: const Key('market-session'),
             spacing: 14,
@@ -119,6 +126,9 @@ class DataStatusChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    // Count real vs simulated providers to pick the chip's wording:
+    // "Mock data" (all simulated), "Live data" (all real) or
+    // "Live data (partial)" (a mix).
     final selection = state.providerSelection;
     final live = selection.values.where(
       (v) => v != 'mock' && v != 'paper_mock',
@@ -133,6 +143,7 @@ class DataStatusChip extends StatelessWidget {
         : mocked.isEmpty
         ? (Icons.cloud_done_outlined, 'Live data', _green)
         : (Icons.cloud_queue, 'Live data (partial)', _amber);
+    // The tooltip lists every provider plus any recent data error.
     final problem = state.dataError;
     final updated = state.lastDataUpdate;
     final detail =

@@ -140,6 +140,49 @@ async def test_rule_creation_activation_ownership_and_deletion(api):
     assert (await client.get("/rule-sets", headers=other)).json()[0]["is_active"]
 
 
+async def test_rule_set_update_replaces_rules_and_keeps_activation(api):
+    client, factory, _ = api
+    owner = await register(client)
+    other = await register(client, "other@example.com")
+    default = (await client.get("/rule-sets", headers=owner)).json()[0]
+    path = f"/rule-sets/{default['id']}"
+    edit = {
+        "name": " Tight ",
+        "combinator": "and",
+        "rules": [
+            {"type": "orb", "params": {"minutes": 30, "threshold_pct": 0.25}},
+            {"type": "volume_spike", "params": {"lookback": 10, "multiple": 3.0}},
+        ],
+    }
+    assert (await client.put(path, headers=other, json=edit)).status_code == 404
+    assert (await client.put("/rule-sets/99999", headers=owner, json=edit)).status_code == 404
+
+    updated = await client.put(path, headers=owner, json=edit)
+    assert updated.status_code == 200, updated.text
+    body = updated.json()
+    assert body["id"] == default["id"]
+    assert body["name"] == "Tight" and body["combinator"] == "and"
+    # Editing never changes which profile is active.
+    assert body["is_active"] is True
+    assert [r["type"] for r in body["rules"]] == ["orb", "volume_spike"]
+    assert body["rules"][0]["params"] == {"minutes": 30, "threshold_pct": 0.25}
+    assert (await client.get("/rule-sets", headers=owner)).json() == [body]
+    async with factory() as session:
+        assert (
+            await session.scalar(
+                select(func.count())
+                .select_from(RuleRow)
+                .where(RuleRow.rule_set_id == default["id"])
+            )
+            == 2
+        )
+
+    # An invalid edit is rejected and leaves the saved profile untouched.
+    bad = edit | {"rules": [{"type": "ema_cross", "params": {"fast": 21, "slow": 9}}]}
+    assert (await client.put(path, headers=owner, json=bad)).status_code == 422
+    assert (await client.get("/rule-sets", headers=owner)).json() == [body]
+
+
 @pytest.mark.parametrize(
     "changes",
     [

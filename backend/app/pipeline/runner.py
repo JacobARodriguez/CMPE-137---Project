@@ -74,6 +74,8 @@ class CycleReport:
 class PipelineRunner:
     """Runs catalyst detection and confirmation for a set of watched tickers."""
 
+    # Wires the runner to its data providers, window store, ranker and the
+    # function that delivers alerts to users.
     def __init__(
         self,
         services: ServiceBundle,
@@ -121,6 +123,9 @@ class PipelineRunner:
         alerts.sort(key=lambda a: a.confidence, reverse=True)
         return alerts, report
 
+    # Runs the full pipeline for one ticker: fetch catalysts once, open their
+    # confirmation windows, check the rules against fresh price bars, rank
+    # anything confirmed and turn it into alerts for every user watching.
     async def _process_ticker(
         self, ticker: str, watchers: list[Watcher], report: CycleReport
     ) -> list[Alert]:
@@ -208,6 +213,7 @@ class PipelineRunner:
 
         return alerts
 
+    # Asks every provider for new catalysts on this ticker since `since`.
     async def _detect(self, ticker: str, since: datetime) -> list[Catalyst]:
         # Imported here to keep the module import graph acyclic.
         from app.pipeline.catalysts import detect_catalysts
